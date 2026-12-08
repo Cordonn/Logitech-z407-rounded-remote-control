@@ -1,0 +1,6 @@
+{
+  "name": "Z407 Remote",
+  "description": "Bluetooth Low Energy remote controller for Logitech Z407 speakers with white and blue Material 3 UI, playback controls, input switching, and live BLE diagnostics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
