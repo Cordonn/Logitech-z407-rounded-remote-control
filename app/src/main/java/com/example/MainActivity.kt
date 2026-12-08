@@ -67,6 +67,9 @@ class MainActivity : ComponentActivity() {
                     onCommandClick = { cmd, label, source ->
                         viewModel.sendCommand(cmd, label, source)
                     },
+                    onStepVibrate = { viewModel.vibrateStep() },
+                    onBassStepButton = { delta -> viewModel.stepBass(delta) },
+                    onVolumeStepButton = { delta -> viewModel.stepVolume(delta) },
                     onBassStepCommitted = { target -> viewModel.applyBassStepChange(target) },
                     onVolumeStepCommitted = { target -> viewModel.applyVolumeStepChange(target) },
                     onToggleLogExpanded = { viewModel.toggleLogExpanded() },

@@ -26,11 +26,17 @@ val SlateBlueText = Color(0xFF425B7C)
 val MutedBlueOutline = Color(0xFF9EBBE3)
 
 val ConnectedGreen = Color(0xFF0D8A4E)
+val ConnectedGreenBright = Color(0xFF15A35E)
 val ConnectedGreenBg = Color(0xFFE3F7EC)
 val ConnectingAmber = Color(0xFF0277BD)
 val ConnectingAmberBg = Color(0xFFE1F3FE)
 val DisconnectedSlate = Color(0xFF546E8A)
 val DisconnectedSlateBg = Color(0xFFEBF1F8)
+
+// Inactive button colors harmonized with IceBackground (#F6F9FF)
+val InactiveSurface = Color(0xFFEDF3FC)
+val InactiveBorder = Color(0xFFDCE7F7)
+val InactiveContent = Color(0xFF8AA1C0)
 
 val AlertRed = Color(0xFFC62828)
 val AlertRedBg = Color(0xFFFFEBEE)

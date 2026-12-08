@@ -1,10 +1,14 @@
 package com.example.ui
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Application
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import androidx.core.content.ContextCompat
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -26,6 +30,7 @@ import kotlinx.coroutines.sync.withLock
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 private val Context.z407DataStore by preferencesDataStore(name = "z407_remote_prefs")
 
@@ -62,8 +67,8 @@ data class Z407UiState(
     val lastResponseHex: String = "",
     val lastResponseDescription: String = "",
     val selectedInput: InputSource? = null,
-    val bassLevel: Int = 7,
-    val volumeLevel: Int = 16,
+    val bassLevel: Int = 50,
+    val volumeLevel: Int = 50,
     val isLogExpanded: Boolean = false,
     val hasBluetoothPermissions: Boolean = false,
     val isBluetoothEnabled: Boolean = true,
@@ -73,14 +78,15 @@ data class Z407UiState(
 class Z407ViewModel(application: Application) : AndroidViewModel(application) {
 
     companion object {
-        const val BASS_MAX_STEPS = 15
-        const val VOLUME_MAX_STEPS = 32
-        private const val BURST_STEP_DELAY_MS = 75L
+        const val BASS_MAX_STEPS = 100
+        const val VOLUME_MAX_STEPS = 100
+        private const val BURST_STEP_DELAY_MS = 40L
 
         private val KEY_LOG_EXPANDED = booleanPreferencesKey("log_expanded")
         private val KEY_MAC_ADDRESS = stringPreferencesKey("mac_address")
-        private val KEY_BASS_LEVEL = intPreferencesKey("bass_level")
-        private val KEY_VOLUME_LEVEL = intPreferencesKey("volume_level")
+        private val KEY_BASS_LEVEL = intPreferencesKey("bass_level_v2")
+        private val KEY_VOLUME_LEVEL = intPreferencesKey("volume_level_v2")
+        private val KEY_SELECTED_INPUT = stringPreferencesKey("selected_input")
     }
 
     private val _uiState = MutableStateFlow(Z407UiState())
@@ -89,6 +95,14 @@ class Z407ViewModel(application: Application) : AndroidViewModel(application) {
     private val timeFormatter = SimpleDateFormat("HH:mm:ss", Locale.US)
     private var logSequence = 0L
     private val bleWriteMutex = Mutex()
+
+    private val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val manager = application.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+        manager?.defaultVibrator
+    } else {
+        @Suppress("DEPRECATION")
+        application.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+    }
 
     private val controller: Z407BleController = Z407BleController(
         context = application.applicationContext,
@@ -108,6 +122,9 @@ class Z407ViewModel(application: Application) : AndroidViewModel(application) {
                 "C1-02" -> InputSource.AUX
                 "C1-03" -> InputSource.USB
                 else -> null
+            }
+            if (detectedInput != null) {
+                persistSelectedInput(detectedInput)
             }
             _uiState.update { current ->
                 current.copy(
@@ -142,14 +159,44 @@ class Z407ViewModel(application: Application) : AndroidViewModel(application) {
     private fun loadPersistedPreferences() {
         viewModelScope.launch {
             val prefs = getApplication<Application>().z407DataStore.data.first()
+            val savedInput = prefs[KEY_SELECTED_INPUT]?.let { raw ->
+                runCatching { InputSource.valueOf(raw) }.getOrNull()
+            }
             _uiState.update { current ->
                 current.copy(
                     isLogExpanded = prefs[KEY_LOG_EXPANDED] ?: false,
                     macAddress = prefs[KEY_MAC_ADDRESS] ?: Z407BleController.TARGET_MAC,
-                    bassLevel = (prefs[KEY_BASS_LEVEL] ?: 7).coerceIn(0, BASS_MAX_STEPS),
-                    volumeLevel = (prefs[KEY_VOLUME_LEVEL] ?: 16).coerceIn(0, VOLUME_MAX_STEPS),
+                    bassLevel = (prefs[KEY_BASS_LEVEL] ?: 50).coerceIn(0, BASS_MAX_STEPS),
+                    volumeLevel = (prefs[KEY_VOLUME_LEVEL] ?: 50).coerceIn(0, VOLUME_MAX_STEPS),
+                    selectedInput = savedInput ?: current.selectedInput,
                 )
             }
+        }
+    }
+
+    private fun persistSelectedInput(inputSource: InputSource) {
+        viewModelScope.launch {
+            getApplication<Application>().z407DataStore.edit { prefs ->
+                prefs[KEY_SELECTED_INPUT] = inputSource.name
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun vibrateStep() {
+        val vib = vibrator ?: return
+        try {
+            if (!vib.hasVibrator()) return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                vib.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK))
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vib.vibrate(VibrationEffect.createOneShot(14L, VibrationEffect.DEFAULT_AMPLITUDE))
+            } else {
+                @Suppress("DEPRECATION")
+                vib.vibrate(14L)
+            }
+        } catch (_: Exception) {
+            // Ignore devices without vibrator access
         }
     }
 
@@ -246,7 +293,18 @@ class Z407ViewModel(application: Application) : AndroidViewModel(application) {
         controller.sendCommand(command, label)
         if (inputSource != null) {
             _uiState.update { it.copy(selectedInput = inputSource) }
+            persistSelectedInput(inputSource)
         }
+    }
+
+    fun stepBass(delta: Int) {
+        vibrateStep()
+        applyBassStepChange(_uiState.value.bassLevel + delta)
+    }
+
+    fun stepVolume(delta: Int) {
+        vibrateStep()
+        applyVolumeStepChange(_uiState.value.volumeLevel + delta)
     }
 
     fun applyBassStepChange(targetStep: Int) {
@@ -262,7 +320,7 @@ class Z407ViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        val count = kotlin.math.abs(delta)
+        val count = abs(delta)
         val command = if (delta > 0) Z407BleController.CMD_BASS_UP else Z407BleController.CMD_BASS_DOWN
         val label = if (delta > 0) "BASS_UP" else "BASS_DOWN"
         enqueueRepeatedCommand(command, label, count)
@@ -281,7 +339,7 @@ class Z407ViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        val count = kotlin.math.abs(delta)
+        val count = abs(delta)
         val command = if (delta > 0) Z407BleController.CMD_VOL_UP else Z407BleController.CMD_VOL_DOWN
         val label = if (delta > 0) "VOL_UP" else "VOL_DOWN"
         enqueueRepeatedCommand(command, label, count)
@@ -317,7 +375,7 @@ class Z407ViewModel(application: Application) : AndroidViewModel(application) {
             type = type,
         )
         _uiState.update { current ->
-            val updated = (current.logs + entry).takeLast(140)
+            val updated = (current.logs + entry).takeLast(160)
             current.copy(logs = updated)
         }
     }

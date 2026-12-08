@@ -1,8 +1,6 @@
 package com.example.ui
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -24,9 +22,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -36,22 +32,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.outlined.BluetoothDisabled
+import androidx.compose.material.icons.automirrored.rounded.BluetoothSearching
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.rounded.Bluetooth
-import androidx.compose.material.icons.rounded.BluetoothConnected
-import androidx.compose.material.icons.rounded.BluetoothSearching
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Handshake
-import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RestartAlt
@@ -90,6 +81,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
@@ -102,18 +95,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.ui.theme.AlertRed
-import com.example.ui.theme.BrightAzure
 import com.example.ui.theme.ConnectedGreen
-import com.example.ui.theme.ConnectedGreenBg
-import com.example.ui.theme.ConnectingAmber
-import com.example.ui.theme.ConnectingAmberBg
 import com.example.ui.theme.DeepBlue
+import com.example.ui.theme.InactiveBorder
+import com.example.ui.theme.InactiveContent
+import com.example.ui.theme.InactiveSurface
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.NavyText
 import com.example.ui.theme.PlusJakartaFontFamily
@@ -128,22 +119,6 @@ import com.example.z407remote.Z407BleController
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/**
- * Crescent-shaped semi-circular tab attached directly beneath the Connected pill for Disconnecting.
- */
-private val DisconnectCrescentShape = GenericShape { size, _ ->
-    val w = size.width
-    val h = size.height
-    moveTo(0f, 0f)
-    lineTo(w, 0f)
-    cubicTo(
-        w * 0.88f, h * 1.15f,
-        w * 0.12f, h * 1.15f,
-        0f, 0f,
-    )
-    close()
-}
-
 @Composable
 fun Z407RemoteScreen(
     uiState: Z407UiState,
@@ -153,6 +128,9 @@ fun Z407RemoteScreen(
     onHandshakeClick: () -> Unit,
     onUpdateMac: (String) -> Unit,
     onCommandClick: (ByteArray, String, InputSource?) -> Unit,
+    onStepVibrate: () -> Unit,
+    onBassStepButton: (Int) -> Unit,
+    onVolumeStepButton: (Int) -> Unit,
     onBassStepCommitted: (Int) -> Unit,
     onVolumeStepCommitted: (Int) -> Unit,
     onToggleLogExpanded: () -> Unit,
@@ -167,12 +145,12 @@ fun Z407RemoteScreen(
     val mainScrollState = rememberScrollState()
 
     var showMacDialog by remember { mutableStateOf(false) }
-    var pendingDangerCommand by remember { mutableStateOf<Pair<ByteArray, String>?>(null) }
+    var showResetDialog by remember { mutableStateOf(false) }
 
     val floatingEffects = remember { mutableStateListOf<FloatingCommandEffect>() }
     var nextEffectId by remember { mutableLongStateOf(0L) }
 
-    fun triggerFloatingIcon(icon: ImageVector, center: Offset, tint: androidx.compose.ui.graphics.Color = RoyalBlue) {
+    fun triggerFloatingIcon(icon: ImageVector, center: Offset, tint: Color = RoyalBlue) {
         if (center != Offset.Zero) {
             floatingEffects.add(
                 FloatingCommandEffect(
@@ -185,7 +163,6 @@ fun Z407RemoteScreen(
         }
     }
 
-    // Automatically scroll down when the user opens the BLE Event Log drawer
     LaunchedEffect(uiState.isLogExpanded) {
         if (uiState.isLogExpanded) {
             delay(180L)
@@ -238,40 +215,48 @@ fun Z407RemoteScreen(
                         modifier = Modifier
                             .widthIn(max = 600.dp)
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         if (!uiState.hasBluetoothPermissions) {
                             PermissionBannerCard(onRequestPermissions = onRequestPermissions)
                         }
 
-                        // 4 Large Input Bubbles: USB (81-03), Bluetooth (81-01) + nested Pair (82-00), AUX (81-02)
+                        // 4 Large Input Bubbles (last selected mode stays Green; Pair sends 82-00 immediately without confirmation)
                         InputBubblesRow(
                             enabled = isConnected,
                             selectedInput = uiState.selectedInput,
                             onInputSelect = { cmd, label, source, icon, center ->
-                                triggerFloatingIcon(icon, center, RoyalBlue)
+                                triggerFloatingIcon(icon, center, ConnectedGreen)
                                 onCommandClick(cmd, label, source)
                             },
                             onPairingClick = { center ->
-                                triggerFloatingIcon(Icons.Rounded.BluetoothSearching, center, DeepBlue)
-                                pendingDangerCommand = Z407BleController.CMD_PAIRING to "PAIRING"
+                                triggerFloatingIcon(Icons.AutoMirrored.Rounded.BluetoothSearching, center, DeepBlue)
+                                onCommandClick(Z407BleController.CMD_PAIRING, "PAIRING", null)
                             },
                         )
 
-                        // Dual Stepped Sliders (Bass 15 steps on Left, Vol 32 steps on Right) + Center Slide Media Box
+                        // Middle Section: Left 2x-tall Bass Slider (0..100) + Center Hanging Media & Glass Reset & Small Tones + Right 2x-tall Vol Slider (0..100)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            VerticalSteppedSlider(
+                            TallSteppedSliderColumn(
                                 title = stringResource(R.string.label_bass),
                                 currentStep = uiState.bassLevel,
                                 maxSteps = Z407ViewModel.BASS_MAX_STEPS,
                                 enabled = isConnected,
-                                accentIcon = Icons.Rounded.GraphicEq,
+                                plusDescription = stringResource(R.string.action_bass_up),
+                                minusDescription = stringResource(R.string.action_bass_down),
+                                plusTestTag = "bass_up_button",
+                                minusTestTag = "bass_down_button",
+                                onStepVibrate = onStepVibrate,
+                                onStepButtonClick = { delta, icon, center ->
+                                    triggerFloatingIcon(icon, center, RoyalBlue)
+                                    onBassStepButton(delta)
+                                },
                                 onStepCommitted = { target, center ->
                                     if (target != uiState.bassLevel) {
                                         triggerFloatingIcon(Icons.Rounded.GraphicEq, center, RoyalBlue)
@@ -281,32 +266,62 @@ fun Z407RemoteScreen(
                                 modifier = Modifier.testTag("bass_slider"),
                             )
 
-                            CenterSlideMediaBox(
-                                enabled = isConnected,
-                                onPlayPauseClick = { center ->
-                                    triggerFloatingIcon(Icons.Rounded.PlayArrow, center, RoyalBlue)
-                                    onCommandClick(Z407BleController.CMD_PLAY_PAUSE, "PLAY_PAUSE", null)
-                                },
-                                onPrevClick = { center ->
-                                    triggerFloatingIcon(Icons.Rounded.SkipPrevious, center, DeepBlue)
-                                    onCommandClick(Z407BleController.CMD_PREV_TRACK, "PREV_TRACK", null)
-                                },
-                                onNextClick = { center ->
-                                    triggerFloatingIcon(Icons.Rounded.SkipNext, center, DeepBlue)
-                                    onCommandClick(Z407BleController.CMD_NEXT_TRACK, "NEXT_TRACK", null)
-                                },
+                            // Center Column between the two tall sliders
+                            Column(
                                 modifier = Modifier.weight(1f),
-                            )
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(16.dp),
+                            ) {
+                                HangingCircularMediaCluster(
+                                    enabled = isConnected,
+                                    onPlayPauseClick = { center ->
+                                        triggerFloatingIcon(Icons.Rounded.PlayArrow, center, RoyalBlue)
+                                        onCommandClick(Z407BleController.CMD_PLAY_PAUSE, "PLAY_PAUSE", null)
+                                    },
+                                    onPrevClick = { center ->
+                                        triggerFloatingIcon(Icons.Rounded.SkipPrevious, center, DeepBlue)
+                                        onCommandClick(Z407BleController.CMD_PREV_TRACK, "PREV_TRACK", null)
+                                    },
+                                    onNextClick = { center ->
+                                        triggerFloatingIcon(Icons.Rounded.SkipNext, center, DeepBlue)
+                                        onCommandClick(Z407BleController.CMD_NEXT_TRACK, "NEXT_TRACK", null)
+                                    },
+                                )
 
-                            VerticalSteppedSlider(
+                                GlassResetButton(
+                                    enabled = isConnected,
+                                    onClick = { center ->
+                                        triggerFloatingIcon(Icons.Rounded.RestartAlt, center, AlertRed)
+                                        showResetDialog = true
+                                    },
+                                )
+
+                                SmallTonesRow(
+                                    enabled = isConnected,
+                                    onToneClick = { cmd, label, center ->
+                                        triggerFloatingIcon(Icons.Rounded.MusicNote, center, RoyalBlue)
+                                        onCommandClick(cmd, label, null)
+                                    },
+                                )
+                            }
+
+                            TallSteppedSliderColumn(
                                 title = stringResource(R.string.label_volume),
                                 currentStep = uiState.volumeLevel,
                                 maxSteps = Z407ViewModel.VOLUME_MAX_STEPS,
                                 enabled = isConnected,
-                                accentIcon = Icons.AutoMirrored.Rounded.VolumeUp,
+                                plusDescription = stringResource(R.string.action_vol_up),
+                                minusDescription = stringResource(R.string.action_vol_down),
+                                plusTestTag = "vol_up_button",
+                                minusTestTag = "vol_down_button",
+                                onStepVibrate = onStepVibrate,
+                                onStepButtonClick = { delta, icon, center ->
+                                    triggerFloatingIcon(icon, center, RoyalBlue)
+                                    onVolumeStepButton(delta)
+                                },
                                 onStepCommitted = { target, center ->
                                     if (target != uiState.volumeLevel) {
-                                        triggerFloatingIcon(Icons.AutoMirrored.Rounded.VolumeUp, center, RoyalBlue)
+                                        triggerFloatingIcon(Icons.Rounded.GraphicEq, center, RoyalBlue)
                                     }
                                     onVolumeStepCommitted(target)
                                 },
@@ -314,25 +329,15 @@ fun Z407RemoteScreen(
                             )
                         }
 
-                        // Tiny Reset button + 4 Circular Music Note Tone Buttons (1, 2, 3, 4)
-                        ResetAndTonesRow(
-                            enabled = isConnected,
-                            onResetClick = { center ->
-                                triggerFloatingIcon(Icons.Rounded.RestartAlt, center, AlertRed)
-                                pendingDangerCommand = Z407BleController.CMD_FACTORY_RESET to "FACTORY_RESET"
-                            },
-                            onToneClick = { cmd, label, center ->
-                                triggerFloatingIcon(Icons.Rounded.MusicNote, center, RoyalBlue)
-                                onCommandClick(cmd, label, null)
-                            },
-                        )
-
-                        // Bottom Toggle Button for BLE Event Log
+                        // Bottom Toggle Button for BLE Event Log (closed by default, persisted in DataStore)
                         Surface(
                             onClick = onToggleLogExpanded,
                             shape = RoundedCornerShape(16.dp),
-                            color = if (uiState.isLogExpanded) RoyalBlue else SkyBlueSoft,
-                            border = BorderStroke(1.dp, if (uiState.isLogExpanded) RoyalBlue else SkyBlueBorder),
+                            color = if (uiState.isLogExpanded) RoyalBlue else InactiveSurface,
+                            border = BorderStroke(
+                                1.dp,
+                                if (uiState.isLogExpanded) RoyalBlue else SkyBlueBorder,
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .minimumInteractiveComponentSize()
@@ -425,10 +430,9 @@ fun Z407RemoteScreen(
             )
         }
 
-        pendingDangerCommand?.let { (cmd, label) ->
-            val isReset = label == "FACTORY_RESET"
+        if (showResetDialog) {
             AlertDialog(
-                onDismissRequest = { pendingDangerCommand = null },
+                onDismissRequest = { showResetDialog = false },
                 containerColor = PureWhite,
                 title = {
                     Text(
@@ -439,11 +443,7 @@ fun Z407RemoteScreen(
                 },
                 text = {
                     Text(
-                        text = if (isReset) {
-                            stringResource(R.string.confirm_factory_reset_message)
-                        } else {
-                            stringResource(R.string.confirm_pairing_message)
-                        },
+                        text = stringResource(R.string.confirm_factory_reset_message),
                         style = MaterialTheme.typography.bodyLarge,
                         color = SlateBlueText,
                     )
@@ -451,11 +451,11 @@ fun Z407RemoteScreen(
                 confirmButton = {
                     Button(
                         onClick = {
-                            onCommandClick(cmd, label, null)
-                            pendingDangerCommand = null
+                            onCommandClick(Z407BleController.CMD_FACTORY_RESET, "FACTORY_RESET", null)
+                            showResetDialog = false
                         },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (isReset) AlertRed else RoyalBlue,
+                            containerColor = AlertRed,
                             contentColor = PureWhite,
                         ),
                         modifier = Modifier.testTag("confirm_dangerous_button"),
@@ -464,7 +464,7 @@ fun Z407RemoteScreen(
                     }
                 },
                 dismissButton = {
-                    TextButton(onClick = { pendingDangerCommand = null }) {
+                    TextButton(onClick = { showResetDialog = false }) {
                         Text(stringResource(R.string.action_cancel), color = RoyalBlue)
                     }
                 },
@@ -479,9 +479,6 @@ private fun Z407TopBar(
     onConnectClick: () -> Unit,
     onDisconnectClick: () -> Unit,
 ) {
-    val isConnected = status == ConnectionStatus.CONNECTED
-    val isConnecting = status == ConnectionStatus.CONNECTING
-
     Surface(
         color = RoyalBlue,
         shadowElevation = 4.dp,
@@ -495,7 +492,7 @@ private fun Z407TopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            // Left: Light-blue badge with B&W Z407 icon + "Logitech Z407" + small thin "by cordonn"
+            // Left: Light-blue badge with B&W Z407 icon + "Logitech Z407" + thin small "by cordonn"
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -504,7 +501,7 @@ private fun Z407TopBar(
                     shape = RoundedCornerShape(12.dp),
                     color = TopBarLightBlueBadge,
                     border = BorderStroke(1.dp, PureWhite.copy(alpha = 0.55f)),
-                    modifier = Modifier.size(width = 52.dp, height = 38.dp),
+                    modifier = Modifier.size(width = 50.dp, height = 36.dp),
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
@@ -523,240 +520,176 @@ private fun Z407TopBar(
                     Text(
                         text = stringResource(R.string.speaker_model_title),
                         style = MaterialTheme.typography.titleLarge,
-                        fontSize = 17.sp,
+                        fontSize = 16.5.sp,
                         color = PureWhite,
                     )
                     Text(
                         text = stringResource(R.string.brand_byline),
                         fontFamily = PlusJakartaFontFamily,
                         fontWeight = FontWeight.Thin,
-                        fontSize = 9.5.sp,
+                        fontSize = 9.sp,
                         letterSpacing = 0.8.sp,
-                        color = PureWhite.copy(alpha = 0.84f),
+                        color = PureWhite.copy(alpha = 0.85f),
                     )
                 }
             }
 
-            // Right: Connect / Connected pill + Crescent Disconnect handle attached directly underneath
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
+            // Right: Large Slide Switch for Connect / Disconnect
+            ConnectionSlideSwitch(
+                status = status,
+                onConnect = onConnectClick,
+                onDisconnect = onDisconnectClick,
+            )
+        }
+    }
+}
+
+/**
+ * Refined frosted-glass Reset pill button.
+ */
+@Composable
+private fun GlassResetButton(
+    enabled: Boolean,
+    onClick: (Offset) -> Unit,
+) {
+    var resetCenter by remember { mutableStateOf(Offset.Zero) }
+
+    Box(
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .onGloballyPositioned { resetCenter = it.boundsInRoot().center }
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(
+                enabled = enabled,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(color = AlertRed),
+                onClick = { onClick(resetCenter) },
+            )
+            .testTag("factory_reset_button"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = Color.Transparent,
+            border = BorderStroke(
+                width = 1.2.dp,
+                brush = Brush.linearGradient(
+                    colors = if (enabled) {
+                        listOf(PureWhite, AlertRed.copy(alpha = 0.45f), SkyBlueBorder)
+                    } else {
+                        listOf(InactiveBorder, InactiveBorder)
+                    },
+                ),
+            ),
+            shadowElevation = if (enabled) 4.dp else 0.dp,
+        ) {
+            Box(
+                modifier = Modifier
+                    .background(
+                        brush = Brush.verticalGradient(
+                            colors = if (enabled) {
+                                listOf(
+                                    PureWhite.copy(alpha = 0.94f),
+                                    SkyBlueSoft.copy(alpha = 0.78f),
+                                )
+                            } else {
+                                listOf(InactiveSurface, InactiveSurface)
+                            },
+                        ),
+                    )
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                val (pillBg, pillText, pillIcon, labelRes) = when (status) {
-                    ConnectionStatus.CONNECTED -> Quad(
-                        ConnectedGreenBg,
-                        ConnectedGreen,
-                        Icons.Rounded.BluetoothConnected,
-                        R.string.status_connected,
-                    )
-                    ConnectionStatus.CONNECTING -> Quad(
-                        ConnectingAmberBg,
-                        ConnectingAmber,
-                        Icons.Rounded.BluetoothSearching,
-                        R.string.status_connecting,
-                    )
-                    ConnectionStatus.DISCONNECTED -> Quad(
-                        PureWhite,
-                        RoyalBlue,
-                        Icons.Rounded.Bluetooth,
-                        R.string.action_connect,
-                    )
-                }
-
-                val animatedBg by animateColorAsState(
-                    targetValue = pillBg,
-                    animationSpec = spring(),
-                    label = "top_connect_bg",
-                )
-
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = animatedBg,
-                    shadowElevation = 2.dp,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(18.dp))
-                        .clickable(
-                            enabled = status == ConnectionStatus.DISCONNECTED,
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = ripple(color = RoyalBlue),
-                            onClick = onConnectClick,
-                        )
-                        .testTag("connect_button"),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        Icon(
-                            imageVector = pillIcon,
-                            contentDescription = null,
-                            tint = pillText,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text(
-                            text = stringResource(labelRes),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontSize = 12.sp,
-                            color = pillText,
-                        )
-                    }
-                }
-
-                // Crescent-shaped circular tab attached directly beneath Connected/Connect pill to Disconnect
-                Surface(
-                    shape = DisconnectCrescentShape,
-                    color = if (isConnected || isConnecting) PureWhite else PureWhite.copy(alpha = 0.24f),
-                    border = BorderStroke(
-                        1.dp,
-                        if (isConnected || isConnecting) AlertRed.copy(alpha = 0.55f) else PureWhite.copy(alpha = 0.35f),
-                    ),
-                    shadowElevation = if (isConnected || isConnecting) 3.dp else 0.dp,
-                    modifier = Modifier
-                        .offset(y = (-1).dp)
-                        .width(66.dp)
-                        .height(22.dp)
-                        .clip(DisconnectCrescentShape)
-                        .clickable(
-                            enabled = isConnected || isConnecting,
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = ripple(color = AlertRed),
-                            onClick = onDisconnectClick,
-                        )
-                        .testTag("disconnect_button"),
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier.padding(bottom = 2.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.LinkOff,
-                            contentDescription = stringResource(R.string.action_disconnect),
-                            tint = if (isConnected || isConnecting) AlertRed else PureWhite.copy(alpha = 0.65f),
-                            modifier = Modifier.size(13.dp),
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Rounded.RestartAlt,
+                        contentDescription = stringResource(R.string.action_factory_reset),
+                        tint = if (enabled) AlertRed else InactiveContent,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.action_factory_reset),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (enabled) AlertRed else InactiveContent,
+                    )
+                    Text(
+                        text = "83-00",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 9.sp,
+                        color = if (enabled) SlateBlueText else InactiveContent,
+                    )
                 }
             }
         }
     }
 }
 
+/**
+ * Smaller circular music-note tone buttons (1, 2, 3, 4).
+ */
 @Composable
-private fun ResetAndTonesRow(
+private fun SmallTonesRow(
     enabled: Boolean,
-    onResetClick: (Offset) -> Unit,
     onToneClick: (ByteArray, String, Offset) -> Unit,
 ) {
-    var resetCenter by remember { mutableStateOf(Offset.Zero) }
     var tone1Center by remember { mutableStateOf(Offset.Zero) }
     var tone2Center by remember { mutableStateOf(Offset.Zero) }
     var tone3Center by remember { mutableStateOf(Offset.Zero) }
     var tone4Center by remember { mutableStateOf(Offset.Zero) }
 
     Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Very small Reset button with accessible touch area
-        Box(
+        SmallToneCircleButton(
+            number = 1,
+            enabled = enabled,
+            onClick = { onToneClick(Z407BleController.CMD_TONE_1, "TONE_1", tone1Center) },
             modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .onGloballyPositioned { resetCenter = it.boundsInRoot().center }
-                .clip(RoundedCornerShape(14.dp))
-                .clickable(
-                    enabled = enabled,
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = ripple(color = AlertRed),
-                    onClick = { onResetClick(resetCenter) },
-                )
-                .testTag("factory_reset_button"),
-            contentAlignment = Alignment.Center,
-        ) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = if (enabled) PureWhite else SkyBlueCard,
-                border = BorderStroke(
-                    1.dp,
-                    if (enabled) AlertRed.copy(alpha = 0.55f) else SkyBlueBorder,
-                ),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.RestartAlt,
-                        contentDescription = stringResource(R.string.action_factory_reset),
-                        tint = if (enabled) AlertRed else SlateBlueText.copy(alpha = 0.45f),
-                        modifier = Modifier.size(12.dp),
-                    )
-                    Text(
-                        text = stringResource(R.string.action_factory_reset),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (enabled) AlertRed else SlateBlueText.copy(alpha = 0.45f),
-                    )
-                }
-            }
-        }
-
-        // 4 Circular Music-Note Tone Buttons: 1, 2, 3, 4
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ToneCircleButton(
-                number = 1,
-                enabled = enabled,
-                onClick = { onToneClick(Z407BleController.CMD_TONE_1, "TONE_1", tone1Center) },
-                modifier = Modifier
-                    .onGloballyPositioned { tone1Center = it.boundsInRoot().center }
-                    .testTag("tone_1_button"),
-            )
-            ToneCircleButton(
-                number = 2,
-                enabled = enabled,
-                onClick = { onToneClick(Z407BleController.CMD_TONE_2, "TONE_2", tone2Center) },
-                modifier = Modifier
-                    .onGloballyPositioned { tone2Center = it.boundsInRoot().center }
-                    .testTag("tone_2_button"),
-            )
-            ToneCircleButton(
-                number = 3,
-                enabled = enabled,
-                onClick = { onToneClick(Z407BleController.CMD_TONE_3, "TONE_3", tone3Center) },
-                modifier = Modifier
-                    .onGloballyPositioned { tone3Center = it.boundsInRoot().center }
-                    .testTag("tone_3_button"),
-            )
-            ToneCircleButton(
-                number = 4,
-                enabled = enabled,
-                onClick = { onToneClick(Z407BleController.CMD_UNKNOWN_1, "TONE_4", tone4Center) },
-                modifier = Modifier
-                    .onGloballyPositioned { tone4Center = it.boundsInRoot().center }
-                    .testTag("tone_4_button"),
-            )
-        }
+                .onGloballyPositioned { tone1Center = it.boundsInRoot().center }
+                .testTag("tone_1_button"),
+        )
+        SmallToneCircleButton(
+            number = 2,
+            enabled = enabled,
+            onClick = { onToneClick(Z407BleController.CMD_TONE_2, "TONE_2", tone2Center) },
+            modifier = Modifier
+                .onGloballyPositioned { tone2Center = it.boundsInRoot().center }
+                .testTag("tone_2_button"),
+        )
+        SmallToneCircleButton(
+            number = 3,
+            enabled = enabled,
+            onClick = { onToneClick(Z407BleController.CMD_TONE_3, "TONE_3", tone3Center) },
+            modifier = Modifier
+                .onGloballyPositioned { tone3Center = it.boundsInRoot().center }
+                .testTag("tone_3_button"),
+        )
+        SmallToneCircleButton(
+            number = 4,
+            enabled = enabled,
+            onClick = { onToneClick(Z407BleController.CMD_UNKNOWN_1, "TONE_4", tone4Center) },
+            modifier = Modifier
+                .onGloballyPositioned { tone4Center = it.boundsInRoot().center }
+                .testTag("tone_4_button"),
+        )
     }
 }
 
 @Composable
-private fun ToneCircleButton(
+private fun SmallToneCircleButton(
     number: Int,
     enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        shape = CircleShape,
-        color = if (enabled) SkyBlueSoft else SkyBlueCard,
-        border = BorderStroke(1.2.dp, if (enabled) RoyalBlue.copy(alpha = 0.45f) else SkyBlueBorder),
-        shadowElevation = if (enabled) 2.dp else 0.dp,
+    Box(
         modifier = modifier
-            .size(48.dp)
+            .size(44.dp)
             .clip(CircleShape)
             .clickable(
                 enabled = enabled,
@@ -764,24 +697,36 @@ private fun ToneCircleButton(
                 indication = ripple(color = RoyalBlue),
                 onClick = onClick,
             ),
+        contentAlignment = Alignment.Center,
     ) {
-        Row(
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
+        Surface(
+            shape = CircleShape,
+            color = if (enabled) SkyBlueSoft else InactiveSurface,
+            border = BorderStroke(
+                1.dp,
+                if (enabled) RoyalBlue.copy(alpha = 0.45f) else InactiveBorder,
+            ),
+            shadowElevation = if (enabled) 2.dp else 0.dp,
+            modifier = Modifier.size(36.dp),
         ) {
-            Icon(
-                imageVector = Icons.Rounded.MusicNote,
-                contentDescription = stringResource(R.string.tone_description, number),
-                tint = if (enabled) RoyalBlue else SlateBlueText.copy(alpha = 0.45f),
-                modifier = Modifier.size(15.dp),
-            )
-            Text(
-                text = number.toString(),
-                fontFamily = JetBrainsMonoFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp,
-                color = if (enabled) DeepBlue else SlateBlueText.copy(alpha = 0.45f),
-            )
+            Row(
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MusicNote,
+                    contentDescription = stringResource(R.string.tone_description, number),
+                    tint = if (enabled) RoyalBlue else InactiveContent,
+                    modifier = Modifier.size(12.dp),
+                )
+                Text(
+                    text = number.toString(),
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    color = if (enabled) DeepBlue else InactiveContent,
+                )
+            }
         }
     }
 }
@@ -1038,10 +983,3 @@ private fun MacAddressDialog(
         },
     )
 }
-
-private data class Quad<A, B, C, D>(
-    val first: A,
-    val second: B,
-    val third: C,
-    val fourth: D,
-)

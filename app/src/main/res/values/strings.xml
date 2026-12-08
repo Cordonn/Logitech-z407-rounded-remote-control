@@ -33,6 +33,10 @@
 
     <string name="label_bass">BASS</string>
     <string name="label_volume">VOL</string>
+    <string name="action_bass_up">Bass Up</string>
+    <string name="action_bass_down">Bass Down</string>
+    <string name="action_vol_up">Volume Up</string>
+    <string name="action_vol_down">Volume Down</string>
     <string name="action_prev_track">Prev</string>
     <string name="action_play_pause">Play / Pause</string>
     <string name="action_next_track">Next</string>
