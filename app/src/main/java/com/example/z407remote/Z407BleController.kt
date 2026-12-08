@@ -317,5 +317,5 @@ class Z407BleController(
     }
 
     private fun ByteArray.toHexString(): String =
-        joinToString("-") { String.format("%02X", it) }
+        joinToString("-") { String.format(java.util.Locale.US, "%02X", it.toInt() and 0xFF) }
 }

@@ -3,20 +3,16 @@ package com.example.ui
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -41,7 +37,6 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -62,7 +57,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -75,6 +69,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -84,9 +79,6 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.ui.theme.BrightAzure
 import com.example.ui.theme.ConnectedGreen
-import com.example.ui.theme.ConnectedGreenBright
-import com.example.ui.theme.ConnectingAmber
-import com.example.ui.theme.DarkerBubbleBlue
 import com.example.ui.theme.DeepBlue
 import com.example.ui.theme.IceBackground
 import com.example.ui.theme.InactiveBorder
@@ -116,7 +108,7 @@ data class FloatingCommandEffect(
 private val CrescentCurtainShape = GenericShape { size, _ ->
     val w = size.width
     val h = size.height
-    val arcStartY = h * 0.72f
+    val arcStartY = h * 0.74f
     moveTo(0f, 0f)
     lineTo(w, 0f)
     lineTo(w, arcStartY)
@@ -124,184 +116,9 @@ private val CrescentCurtainShape = GenericShape { size, _ ->
     close()
 }
 
-/**
- * Large slide switch in the top bar for Connect / Disconnect.
- * When active/connected, displays the Bluetooth icon alongside small Up/Down arrows.
- */
-@Composable
-fun ConnectionSlideSwitch(
-    status: ConnectionStatus,
-    onConnect: () -> Unit,
-    onDisconnect: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val isConnected = status == ConnectionStatus.CONNECTED
-    val isConnecting = status == ConnectionStatus.CONNECTING
-    val targetFraction = if (isConnected || isConnecting) 1f else 0f
-
-    var dragFraction by remember { mutableFloatStateOf(targetFraction) }
-    var isDragging by remember { mutableStateOf(false) }
-
-    LaunchedEffect(targetFraction) {
-        if (!isDragging) {
-            dragFraction = targetFraction
-        }
-    }
-
-    val animatedFraction by animateFloatAsState(
-        targetValue = if (isDragging) dragFraction else targetFraction,
-        animationSpec = spring(),
-        label = "slide_switch_pos",
-    )
-
-    val trackColor by animateColorAsState(
-        targetValue = when (status) {
-            ConnectionStatus.CONNECTED -> ConnectedGreenBright
-            ConnectionStatus.CONNECTING -> ConnectingAmber
-            ConnectionStatus.DISCONNECTED -> PureWhite.copy(alpha = 0.20f)
-        },
-        animationSpec = spring(),
-        label = "slide_switch_track",
-    )
-
-    val switchWidth = 148.dp
-    val switchHeight = 46.dp
-    val thumbSize = 38.dp
-    val padding = 4.dp
-
-    Surface(
-        shape = RoundedCornerShape(23.dp),
-        color = trackColor,
-        border = BorderStroke(1.2.dp, PureWhite.copy(alpha = 0.65f)),
-        shadowElevation = 3.dp,
-        modifier = modifier
-            .width(switchWidth)
-            .height(switchHeight)
-            .clip(RoundedCornerShape(23.dp))
-            .pointerInput(status) {
-                detectTapGestures {
-                    if (status == ConnectionStatus.DISCONNECTED) {
-                        onConnect()
-                    } else {
-                        onDisconnect()
-                    }
-                }
-            }
-            .pointerInput(status) {
-                val maxTravelPx = (size.width - thumbSize.toPx() - padding.toPx() * 2).coerceAtLeast(1f)
-                detectHorizontalDragGestures(
-                    onDragStart = {
-                        isDragging = true
-                        dragFraction = targetFraction
-                    },
-                    onHorizontalDrag = { change, dragAmount ->
-                        change.consume()
-                        dragFraction = (dragFraction + dragAmount / maxTravelPx).coerceIn(0f, 1f)
-                    },
-                    onDragEnd = {
-                        val slideRight = dragFraction >= 0.5f
-                        isDragging = false
-                        if (slideRight && status == ConnectionStatus.DISCONNECTED) {
-                            onConnect()
-                        } else if (!slideRight && status != ConnectionStatus.DISCONNECTED) {
-                            onDisconnect()
-                        }
-                    },
-                    onDragCancel = {
-                        isDragging = false
-                        dragFraction = targetFraction
-                    },
-                )
-            }
-            .testTag(if (status == ConnectionStatus.DISCONNECTED) "connect_button" else "disconnect_button"),
-    ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
-        ) {
-            val maxOffsetPx = with(LocalDensity.current) { (maxWidth - thumbSize).toPx().coerceAtLeast(0f) }
-
-            // Status label inside track
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(
-                        start = if (animatedFraction > 0.5f) 10.dp else 44.dp,
-                        end = if (animatedFraction > 0.5f) 44.dp else 10.dp,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = when (status) {
-                        ConnectionStatus.CONNECTED -> stringResource(R.string.status_connected)
-                        ConnectionStatus.CONNECTING -> stringResource(R.string.status_connecting)
-                        ConnectionStatus.DISCONNECTED -> stringResource(R.string.action_connect)
-                    },
-                    color = PureWhite,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                )
-            }
-
-            // Sliding Thumb
-            Surface(
-                shape = CircleShape,
-                color = PureWhite,
-                shadowElevation = 3.dp,
-                modifier = Modifier
-                    .offset { IntOffset((maxOffsetPx * animatedFraction).roundToInt(), 0) }
-                    .size(thumbSize)
-                    .align(Alignment.CenterStart),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    if (isConnected) {
-                        // Connected: Bluetooth + small Up/Down arrows icon next to it
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Bluetooth,
-                                contentDescription = stringResource(R.string.status_connected),
-                                tint = ConnectedGreen,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Icon(
-                                imageVector = Icons.Rounded.SwapVert,
-                                contentDescription = null,
-                                tint = ConnectedGreen,
-                                modifier = Modifier
-                                    .offset(x = (-2).dp)
-                                    .size(13.dp),
-                            )
-                        }
-                    } else if (isConnecting) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.BluetoothSearching,
-                            contentDescription = stringResource(R.string.status_connecting),
-                            tint = ConnectingAmber,
-                            modifier = Modifier.size(19.dp),
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Rounded.Bluetooth,
-                            contentDescription = stringResource(R.string.action_connect),
-                            tint = RoyalBlue,
-                            modifier = Modifier.size(19.dp),
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
 @Composable
 fun PastelCurtainsHeader(
     uiState: Z407UiState,
-    isConnected: Boolean,
     onEditMacClick: () -> Unit,
     onHandshakeClick: (Offset) -> Unit,
     modifier: Modifier = Modifier,
@@ -315,7 +132,7 @@ fun PastelCurtainsHeader(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        // Left Curtain: Last Response
+        // Left Curtain: Last Response (clear crisp monospace so 8 / C / all hex digits render unambiguously)
         Surface(
             shape = CrescentCurtainShape,
             color = PastelCurtainLeft,
@@ -323,12 +140,12 @@ fun PastelCurtainsHeader(
             shadowElevation = 2.dp,
             modifier = Modifier
                 .weight(1f)
-                .height(74.dp),
+                .height(84.dp),
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 12.dp),
+                    .padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
@@ -340,14 +157,15 @@ fun PastelCurtainsHeader(
                     color = SlateBlueText,
                     maxLines = 1,
                 )
-                Spacer(modifier = Modifier.height(1.dp))
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = uiState.lastResponseHex.ifEmpty { stringResource(R.string.no_response_yet) },
-                    fontFamily = JetBrainsMonoFontFamily,
+                    fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp,
+                    fontSize = 15.sp,
                     color = if (uiState.lastResponseHex.isNotEmpty()) RoyalBlue else SlateBlueText,
                     maxLines = 1,
+                    softWrap = false,
                 )
                 if (uiState.lastResponseDescription.isNotEmpty()) {
                     Text(
@@ -361,24 +179,20 @@ fun PastelCurtainsHeader(
             }
         }
 
-        // Center Curtain: Handshake (harmonized with background when inactive)
+        // Center Curtain: Handshake — ALWAYS active & clickable even when disconnected
         Surface(
             shape = CrescentCurtainShape,
-            color = if (isConnected) PastelCurtainCenter else InactiveSurface,
-            border = BorderStroke(
-                width = 1.2.dp,
-                color = if (isConnected) RoyalBlue.copy(alpha = 0.45f) else InactiveBorder,
-            ),
-            shadowElevation = if (isConnected) 4.dp else 1.dp,
+            color = PastelCurtainCenter,
+            border = BorderStroke(1.3.dp, RoyalBlue.copy(alpha = 0.55f)),
+            shadowElevation = 4.dp,
             modifier = Modifier
                 .weight(1.06f)
-                .height(82.dp)
+                .height(88.dp)
                 .onGloballyPositioned { coords ->
                     handshakeCenter = coords.boundsInRoot().center
                 }
                 .clip(CrescentCurtainShape)
                 .clickable(
-                    enabled = isConnected,
                     interactionSource = remember { MutableInteractionSource() },
                     indication = ripple(color = RoyalBlue),
                     onClick = { onHandshakeClick(handshakeCenter) },
@@ -388,29 +202,29 @@ fun PastelCurtainsHeader(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 14.dp),
+                    .padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 15.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Handshake,
                     contentDescription = stringResource(R.string.action_handshake),
-                    tint = if (isConnected) RoyalBlue else InactiveContent,
-                    modifier = Modifier.size(19.dp),
+                    tint = RoyalBlue,
+                    modifier = Modifier.size(20.dp),
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = stringResource(R.string.action_handshake),
                     style = MaterialTheme.typography.labelLarge,
-                    fontSize = 11.5.sp,
-                    color = if (isConnected) DeepBlue else InactiveContent,
+                    fontSize = 12.sp,
+                    color = DeepBlue,
                     maxLines = 1,
                 )
                 Text(
                     text = stringResource(R.string.handshake_codes),
-                    fontFamily = JetBrainsMonoFontFamily,
+                    fontFamily = FontFamily.Monospace,
                     fontSize = 8.5.sp,
-                    color = if (isConnected) SlateBlueText else InactiveContent,
+                    color = SlateBlueText,
                     maxLines = 1,
                 )
             }
@@ -424,7 +238,7 @@ fun PastelCurtainsHeader(
             shadowElevation = 2.dp,
             modifier = Modifier
                 .weight(1f)
-                .height(74.dp)
+                .height(84.dp)
                 .clip(CrescentCurtainShape)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -436,7 +250,7 @@ fun PastelCurtainsHeader(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 12.dp),
+                    .padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
@@ -461,7 +275,7 @@ fun PastelCurtainsHeader(
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = uiState.macAddress,
-                    fontFamily = JetBrainsMonoFontFamily,
+                    fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 9.sp,
                     color = NavyText,
@@ -476,9 +290,8 @@ fun PastelCurtainsHeader(
 
 /**
  * 4 large bubble buttons below the curtains:
- * - USB (81-03), Bluetooth (81-01) with nested Pair (82-00) on its left, AUX (81-02).
+ * - USB (81-03), Bluetooth (81-01) with nested Pair (82-00) matching Bluetooth's color with a dark border, AUX (81-02).
  * - Whichever mode (USB, Bluetooth, AUX) was pressed last stays green.
- * - Inactive/unselected buttons harmonize softly with the background until connected.
  */
 @Composable
 fun InputBubblesRow(
@@ -521,7 +334,7 @@ fun InputBubblesRow(
                 .testTag("input_usb_button"),
         )
 
-        // Center Large Bubble: Bluetooth (81-01) + nested darker-blue Pair (82-00) on left
+        // Center Large Bubble: Bluetooth (81-01) + nested Pair (82-00) matching BT color with dark border
         Box(
             modifier = Modifier
                 .weight(1.62f)
@@ -598,22 +411,20 @@ fun InputBubblesRow(
                     )
                     Text(
                         text = "81-01",
-                        fontFamily = JetBrainsMonoFontFamily,
+                        fontFamily = FontFamily.Monospace,
                         fontSize = 9.5.sp,
                         color = btContent.copy(alpha = 0.85f),
                     )
                 }
             }
 
-            // Nested Smaller Darker-Blue Pairing Bubble with Pair + 82-00 code (no confirmation!)
-            val pairBg = if (enabled) DarkerBubbleBlue else InactiveSurface
-            val pairBorder = if (enabled) PureWhite else InactiveBorder
-            val pairTint = if (enabled) PureWhite else InactiveContent
+            // Nested Pair Bubble: SAME background color as Bluetooth bubble, with a DARK border
+            val pairDarkBorder = if (enabled) NavyText else SlateBlueText.copy(alpha = 0.75f)
             Surface(
                 shape = CircleShape,
-                color = pairBg,
-                border = BorderStroke(1.8.dp, pairBorder),
-                shadowElevation = if (enabled) 5.dp else 0.dp,
+                color = btBg,
+                border = BorderStroke(2.dp, pairDarkBorder),
+                shadowElevation = if (enabled) 4.dp else 0.dp,
                 modifier = Modifier
                     .align(Alignment.CenterStart)
                     .padding(start = 5.dp)
@@ -623,7 +434,7 @@ fun InputBubblesRow(
                     .clickable(
                         enabled = enabled,
                         interactionSource = remember { MutableInteractionSource() },
-                        indication = ripple(color = PureWhite),
+                        indication = ripple(color = if (btSelected) PureWhite else RoyalBlue),
                         onClick = { onPairingClick(pairCenter) },
                     )
                     .testTag("pairing_button"),
@@ -636,21 +447,21 @@ fun InputBubblesRow(
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.BluetoothSearching,
                         contentDescription = stringResource(R.string.action_pairing),
-                        tint = pairTint,
+                        tint = btContent,
                         modifier = Modifier.size(16.dp),
                     )
                     Text(
                         text = stringResource(R.string.action_pairing),
                         fontSize = 8.5.sp,
                         fontWeight = FontWeight.Bold,
-                        color = pairTint,
+                        color = btContent,
                         maxLines = 1,
                     )
                     Text(
                         text = "82-00",
-                        fontFamily = JetBrainsMonoFontFamily,
+                        fontFamily = FontFamily.Monospace,
                         fontSize = 7.sp,
-                        color = pairTint.copy(alpha = 0.85f),
+                        color = btContent.copy(alpha = 0.85f),
                         maxLines = 1,
                     )
                 }
@@ -751,7 +562,7 @@ private fun LargeInputBubble(
             )
             Text(
                 text = hexCode,
-                fontFamily = JetBrainsMonoFontFamily,
+                fontFamily = FontFamily.Monospace,
                 fontSize = 9.5.sp,
                 color = contentColor.copy(alpha = 0.85f),
             )
@@ -910,7 +721,6 @@ fun TallSteppedSliderColumn(
                     val bottomPad = 8.dp.toPx()
                     val usableHeight = (size.height - topPad - bottomPad).coerceAtLeast(1f)
 
-                    // Background track
                     drawRoundRect(
                         color = if (enabled) SkyBlueSoft else IceBackground,
                         topLeft = Offset(trackLeft, topPad),
@@ -918,7 +728,6 @@ fun TallSteppedSliderColumn(
                         cornerRadius = CornerRadius(trackWidth / 2f, trackWidth / 2f),
                     )
 
-                    // Tick divisions along the tall track (20 visual ticks representing 100 steps cleanly)
                     val visualTicks = 20
                     for (i in 0..visualTicks) {
                         val y = topPad + usableHeight * (1f - i.toFloat() / visualTicks.toFloat())
@@ -931,7 +740,6 @@ fun TallSteppedSliderColumn(
                         )
                     }
 
-                    // Active fill bar
                     val fillHeight = usableHeight * fraction
                     val fillTop = topPad + (usableHeight - fillHeight)
                     if (fillHeight > 0f) {
@@ -943,7 +751,6 @@ fun TallSteppedSliderColumn(
                         )
                     }
 
-                    // Thumb circle
                     val thumbY = topPad + usableHeight * (1f - fraction)
                     val thumbRadius = 11.dp.toPx()
                     drawCircle(
@@ -1012,7 +819,6 @@ fun HangingCircularMediaCluster(
             .height(174.dp),
         contentAlignment = Alignment.TopCenter,
     ) {
-        // Hanging tether curves connecting the smaller Prev & Next circles to the larger Play/Pause circle
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
@@ -1084,7 +890,7 @@ fun HangingCircularMediaCluster(
                 )
                 Text(
                     text = "80-04",
-                    fontFamily = JetBrainsMonoFontFamily,
+                    fontFamily = FontFamily.Monospace,
                     fontSize = 9.sp,
                     color = if (enabled) PureWhite.copy(alpha = 0.88f) else InactiveContent,
                 )
@@ -1100,7 +906,6 @@ fun HangingCircularMediaCluster(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Left Hanging Circle: Prev (80-06)
             Surface(
                 shape = CircleShape,
                 color = if (enabled) PureWhite else InactiveSurface,
@@ -1130,14 +935,13 @@ fun HangingCircularMediaCluster(
                     )
                     Text(
                         text = "80-06",
-                        fontFamily = JetBrainsMonoFontFamily,
+                        fontFamily = FontFamily.Monospace,
                         fontSize = 8.sp,
                         color = if (enabled) SlateBlueText else InactiveContent,
                     )
                 }
             }
 
-            // Right Hanging Circle: Next (80-05)
             Surface(
                 shape = CircleShape,
                 color = if (enabled) PureWhite else InactiveSurface,
@@ -1167,7 +971,7 @@ fun HangingCircularMediaCluster(
                     )
                     Text(
                         text = "80-05",
-                        fontFamily = JetBrainsMonoFontFamily,
+                        fontFamily = FontFamily.Monospace,
                         fontSize = 8.sp,
                         color = if (enabled) SlateBlueText else InactiveContent,
                     )
@@ -1177,9 +981,6 @@ fun HangingCircularMediaCluster(
     }
 }
 
-/**
- * Full-screen overlay rendering rising, scaling, fading command icons from each button's center.
- */
 @Composable
 fun FloatingCommandOverlay(
     effects: List<FloatingCommandEffect>,

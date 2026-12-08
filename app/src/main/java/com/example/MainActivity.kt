@@ -35,13 +35,15 @@ class MainActivity : ComponentActivity() {
                 }
 
                 LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-                    viewModel.refreshEnvironmentState()
+                    viewModel.autoConnectIfReady()
                 }
 
                 LaunchedEffect(Unit) {
                     val required = viewModel.requiredPermissions()
                     if (required.isNotEmpty() && !uiState.hasBluetoothPermissions) {
                         permissionLauncher.launch(required)
+                    } else {
+                        viewModel.autoConnectIfReady()
                     }
                 }
 
@@ -53,21 +55,12 @@ class MainActivity : ComponentActivity() {
                             permissionLauncher.launch(required)
                         }
                     },
-                    onConnectClick = {
-                        val required = viewModel.requiredPermissions()
-                        if (required.isNotEmpty() && !uiState.hasBluetoothPermissions) {
-                            permissionLauncher.launch(required)
-                        } else {
-                            viewModel.connect()
-                        }
-                    },
-                    onDisconnectClick = { viewModel.disconnect() },
                     onHandshakeClick = { viewModel.sendHandshake() },
                     onUpdateMac = { newMac -> viewModel.updateMacAddress(newMac) },
                     onCommandClick = { cmd, label, source ->
                         viewModel.sendCommand(cmd, label, source)
                     },
-                    onStepVibrate = { viewModel.vibrateStep() },
+                    onButtonVibrate = { viewModel.vibratePulse() },
                     onBassStepButton = { delta -> viewModel.stepBass(delta) },
                     onVolumeStepButton = { delta -> viewModel.stepVolume(delta) },
                     onBassStepCommitted = { target -> viewModel.applyBassStepChange(target) },

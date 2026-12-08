@@ -93,8 +93,12 @@ class Z407ViewModel(application: Application) : AndroidViewModel(application) {
     val uiState: StateFlow<Z407UiState> = _uiState.asStateFlow()
 
     private val timeFormatter = SimpleDateFormat("HH:mm:ss", Locale.US)
+    private val logLock = Any()
     private var logSequence = 0L
     private val bleWriteMutex = Mutex()
+
+    @Volatile
+    private var pendingHandshakeOnReady = false
 
     private val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         val manager = application.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
@@ -135,6 +139,9 @@ class Z407ViewModel(application: Application) : AndroidViewModel(application) {
             }
         },
         onConnectionStateChanged = { connected ->
+            if (!connected) {
+                pendingHandshakeOnReady = false
+            }
             _uiState.update { current ->
                 current.copy(
                     connectionStatus = if (connected) {
@@ -148,6 +155,10 @@ class Z407ViewModel(application: Application) : AndroidViewModel(application) {
         },
         onNotificationsReady = { ready ->
             _uiState.update { it.copy(notificationsReady = ready) }
+            if (ready && pendingHandshakeOnReady) {
+                pendingHandshakeOnReady = false
+                controller.sendHandshake()
+            }
         },
     )
 
@@ -171,6 +182,7 @@ class Z407ViewModel(application: Application) : AndroidViewModel(application) {
                     selectedInput = savedInput ?: current.selectedInput,
                 )
             }
+            autoConnectIfReady()
         }
     }
 
@@ -183,17 +195,16 @@ class Z407ViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     @SuppressLint("MissingPermission")
-    fun vibrateStep() {
+    fun vibratePulse(durationMs: Long = 22L) {
         val vib = vibrator ?: return
         try {
             if (!vib.hasVibrator()) return
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                vib.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK))
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                vib.vibrate(VibrationEffect.createOneShot(14L, VibrationEffect.DEFAULT_AMPLITUDE))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val amplitude = if (vib.hasAmplitudeControl()) 180 else VibrationEffect.DEFAULT_AMPLITUDE
+                vib.vibrate(VibrationEffect.createOneShot(durationMs, amplitude))
             } else {
                 @Suppress("DEPRECATION")
-                vib.vibrate(14L)
+                vib.vibrate(durationMs)
             }
         } catch (_: Exception) {
             // Ignore devices without vibrator access
@@ -201,6 +212,7 @@ class Z407ViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleLogExpanded() {
+        vibratePulse()
         val nextValue = !_uiState.value.isLogExpanded
         _uiState.update { it.copy(isLogExpanded = nextValue) }
         viewModelScope.launch {
@@ -248,12 +260,25 @@ class Z407ViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(hasBluetoothPermissions = granted) }
         if (granted) {
             appendLog("Bluetooth permissions granted.", LogEntryType.INFO)
+            autoConnectIfReady()
         } else {
             appendLog("Error: BLUETOOTH_CONNECT permission denied.", LogEntryType.ERROR)
         }
     }
 
+    fun autoConnectIfReady() {
+        refreshEnvironmentState()
+        val state = _uiState.value
+        if (state.hasBluetoothPermissions &&
+            state.isBluetoothEnabled &&
+            state.connectionStatus == ConnectionStatus.DISCONNECTED
+        ) {
+            connect()
+        }
+    }
+
     fun updateMacAddress(newMac: String) {
+        vibratePulse()
         val sanitized = newMac.trim().uppercase()
         if (sanitized.isNotEmpty()) {
             _uiState.update { it.copy(macAddress = sanitized) }
@@ -262,6 +287,9 @@ class Z407ViewModel(application: Application) : AndroidViewModel(application) {
                 getApplication<Application>().z407DataStore.edit { prefs ->
                     prefs[KEY_MAC_ADDRESS] = sanitized
                 }
+            }
+            if (_uiState.value.hasBluetoothPermissions && _uiState.value.isBluetoothEnabled) {
+                connect()
             }
         }
     }
@@ -282,14 +310,38 @@ class Z407ViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun disconnect() {
+        vibratePulse()
+        pendingHandshakeOnReady = false
         controller.disconnect()
     }
 
+    /**
+     * Always enabled even when disconnected:
+     * - If ready & connected, sends Handshake immediately.
+     * - Otherwise attempts handshake and/or auto-connects and sends Handshake as soon as GATT is ready.
+     */
     fun sendHandshake() {
-        controller.sendHandshake()
+        vibratePulse()
+        val state = _uiState.value
+        if (state.connectionStatus == ConnectionStatus.CONNECTED && state.notificationsReady) {
+            controller.sendHandshake()
+            return
+        }
+        if (state.connectionStatus == ConnectionStatus.CONNECTED) {
+            controller.sendHandshake()
+            return
+        }
+        // Not connected yet: queue handshake and connect automatically
+        pendingHandshakeOnReady = true
+        if (state.connectionStatus == ConnectionStatus.DISCONNECTED) {
+            connect()
+        } else {
+            appendLog("Connecting BLE... Handshake queued.", LogEntryType.INFO)
+        }
     }
 
     fun sendCommand(command: ByteArray, label: String, inputSource: InputSource? = null) {
+        vibratePulse()
         controller.sendCommand(command, label)
         if (inputSource != null) {
             _uiState.update { it.copy(selectedInput = inputSource) }
@@ -298,12 +350,12 @@ class Z407ViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun stepBass(delta: Int) {
-        vibrateStep()
+        vibratePulse()
         applyBassStepChange(_uiState.value.bassLevel + delta)
     }
 
     fun stepVolume(delta: Int) {
-        vibrateStep()
+        vibratePulse()
         applyVolumeStepChange(_uiState.value.volumeLevel + delta)
     }
 
@@ -360,6 +412,7 @@ class Z407ViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearLogs() {
+        vibratePulse()
         _uiState.update { it.copy(logs = emptyList()) }
     }
 
@@ -367,13 +420,14 @@ class Z407ViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.value.logs.joinToString("\n") { "[${it.timestamp}] ${it.message}" }
 
     private fun appendLog(message: String, type: LogEntryType) {
-        val timestamp = timeFormatter.format(Date())
-        val entry = BleLogEntry(
-            id = ++logSequence,
-            timestamp = timestamp,
-            message = message,
-            type = type,
-        )
+        val entry = synchronized(logLock) {
+            BleLogEntry(
+                id = ++logSequence,
+                timestamp = timeFormatter.format(Date()),
+                message = message,
+                type = type,
+            )
+        }
         _uiState.update { current ->
             val updated = (current.logs + entry).takeLast(160)
             current.copy(logs = updated)
@@ -381,18 +435,20 @@ class Z407ViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun decodeResponseMeaning(hex: String): String = when (hex) {
-        "C0-00" -> "Bass + Ack"
-        "C0-01" -> "Bass - Ack"
-        "C0-02" -> "Vol + Ack"
-        "C0-03" -> "Vol - Ack"
-        "C0-04" -> "Play / Pause Ack"
-        "C0-05" -> "Next Track Ack"
-        "C0-06" -> "Prev Track Ack"
-        "C1-01" -> "Bluetooth Active"
-        "C1-02" -> "AUX Active"
-        "C1-03" -> "USB Active"
-        "D4-00", "D4-05" -> "Handshake Ack"
-        "C5-01", "C5-02", "C5-03", "C5-00" -> "System Tone Ack"
+        "C0-00", "80-00" -> "Bass +"
+        "C0-01", "80-01" -> "Bass -"
+        "C0-02", "80-02" -> "Vol +"
+        "C0-03", "80-03" -> "Vol -"
+        "C0-04", "80-04" -> "Play / Pause"
+        "C0-05", "80-05" -> "Next Track"
+        "C0-06", "80-06" -> "Prev Track"
+        "C1-01", "81-01" -> "Bluetooth Active"
+        "C1-02", "81-02" -> "AUX Active"
+        "C1-03", "81-03" -> "USB Active"
+        "C2-00", "82-00" -> "Pairing Mode"
+        "C3-00", "83-00" -> "Factory Reset"
+        "C4-00", "C4-05", "D4-00", "D4-05", "84-00", "84-05" -> "Handshake Ack"
+        "C5-01", "C5-02", "C5-03", "C5-00", "85-01", "85-02", "85-03", "85-00" -> "System Tone"
         else -> "BLE Notification"
     }
 

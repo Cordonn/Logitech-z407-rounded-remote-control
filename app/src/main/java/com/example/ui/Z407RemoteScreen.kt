@@ -39,6 +39,7 @@ import androidx.compose.material.icons.automirrored.rounded.BluetoothSearching
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.BluetoothConnected
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -49,6 +50,7 @@ import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -93,6 +95,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
@@ -101,6 +104,9 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.ui.theme.AlertRed
 import com.example.ui.theme.ConnectedGreen
+import com.example.ui.theme.ConnectedGreenBg
+import com.example.ui.theme.ConnectingAmber
+import com.example.ui.theme.ConnectingAmberBg
 import com.example.ui.theme.DeepBlue
 import com.example.ui.theme.InactiveBorder
 import com.example.ui.theme.InactiveContent
@@ -123,12 +129,10 @@ import kotlinx.coroutines.launch
 fun Z407RemoteScreen(
     uiState: Z407UiState,
     onRequestPermissions: () -> Unit,
-    onConnectClick: () -> Unit,
-    onDisconnectClick: () -> Unit,
     onHandshakeClick: () -> Unit,
     onUpdateMac: (String) -> Unit,
     onCommandClick: (ByteArray, String, InputSource?) -> Unit,
-    onStepVibrate: () -> Unit,
+    onButtonVibrate: () -> Unit,
     onBassStepButton: (Int) -> Unit,
     onVolumeStepButton: (Int) -> Unit,
     onBassStepCommitted: (Int) -> Unit,
@@ -185,11 +189,7 @@ fun Z407RemoteScreen(
                     )
                 },
                 topBar = {
-                    Z407TopBar(
-                        status = uiState.connectionStatus,
-                        onConnectClick = onConnectClick,
-                        onDisconnectClick = onDisconnectClick,
-                    )
+                    Z407TopBar(status = uiState.connectionStatus)
                 },
             ) { innerPadding ->
                 Column(
@@ -203,8 +203,10 @@ fun Z407RemoteScreen(
                     // 3 Hanging Pastel Crescent Curtains directly under Top Bar
                     PastelCurtainsHeader(
                         uiState = uiState,
-                        isConnected = isConnected,
-                        onEditMacClick = { showMacDialog = true },
+                        onEditMacClick = {
+                            onButtonVibrate()
+                            showMacDialog = true
+                        },
                         onHandshakeClick = { center ->
                             triggerFloatingIcon(Icons.Rounded.Handshake, center, DeepBlue)
                             onHandshakeClick()
@@ -220,7 +222,12 @@ fun Z407RemoteScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         if (!uiState.hasBluetoothPermissions) {
-                            PermissionBannerCard(onRequestPermissions = onRequestPermissions)
+                            PermissionBannerCard(
+                                onRequestPermissions = {
+                                    onButtonVibrate()
+                                    onRequestPermissions()
+                                },
+                            )
                         }
 
                         // 4 Large Input Bubbles (last selected mode stays Green; Pair sends 82-00 immediately without confirmation)
@@ -252,7 +259,7 @@ fun Z407RemoteScreen(
                                 minusDescription = stringResource(R.string.action_bass_down),
                                 plusTestTag = "bass_up_button",
                                 minusTestTag = "bass_down_button",
-                                onStepVibrate = onStepVibrate,
+                                onStepVibrate = onButtonVibrate,
                                 onStepButtonClick = { delta, icon, center ->
                                     triggerFloatingIcon(icon, center, RoyalBlue)
                                     onBassStepButton(delta)
@@ -291,6 +298,7 @@ fun Z407RemoteScreen(
                                 GlassResetButton(
                                     enabled = isConnected,
                                     onClick = { center ->
+                                        onButtonVibrate()
                                         triggerFloatingIcon(Icons.Rounded.RestartAlt, center, AlertRed)
                                         showResetDialog = true
                                     },
@@ -314,7 +322,7 @@ fun Z407RemoteScreen(
                                 minusDescription = stringResource(R.string.action_vol_down),
                                 plusTestTag = "vol_up_button",
                                 minusTestTag = "vol_down_button",
-                                onStepVibrate = onStepVibrate,
+                                onStepVibrate = onButtonVibrate,
                                 onStepButtonClick = { delta, icon, center ->
                                     triggerFloatingIcon(icon, center, RoyalBlue)
                                     onVolumeStepButton(delta)
@@ -399,6 +407,7 @@ fun Z407RemoteScreen(
                                 logs = uiState.logs,
                                 onClear = onClearLogs,
                                 onCopy = {
+                                    onButtonVibrate()
                                     clipboardManager.setText(AnnotatedString(onGetLogsText()))
                                     coroutineScope.launch {
                                         snackbarHostState.showSnackbar(copiedFeedback)
@@ -422,7 +431,10 @@ fun Z407RemoteScreen(
         if (showMacDialog) {
             MacAddressDialog(
                 currentMac = uiState.macAddress,
-                onDismiss = { showMacDialog = false },
+                onDismiss = {
+                    onButtonVibrate()
+                    showMacDialog = false
+                },
                 onSave = { newMac ->
                     onUpdateMac(newMac)
                     showMacDialog = false
@@ -464,7 +476,12 @@ fun Z407RemoteScreen(
                     }
                 },
                 dismissButton = {
-                    TextButton(onClick = { showResetDialog = false }) {
+                    TextButton(
+                        onClick = {
+                            onButtonVibrate()
+                            showResetDialog = false
+                        },
+                    ) {
                         Text(stringResource(R.string.action_cancel), color = RoyalBlue)
                     }
                 },
@@ -476,8 +493,6 @@ fun Z407RemoteScreen(
 @Composable
 private fun Z407TopBar(
     status: ConnectionStatus,
-    onConnectClick: () -> Unit,
-    onDisconnectClick: () -> Unit,
 ) {
     Surface(
         color = RoyalBlue,
@@ -492,7 +507,7 @@ private fun Z407TopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            // Left: Light-blue badge with B&W Z407 icon + "Logitech Z407" + thin small "by cordonn"
+            // Top-Left: Provided Z407 Speaker PNG inside light-blue rounded badge + Title + "by cordonn"
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -500,15 +515,15 @@ private fun Z407TopBar(
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = TopBarLightBlueBadge,
-                    border = BorderStroke(1.dp, PureWhite.copy(alpha = 0.55f)),
-                    modifier = Modifier.size(width = 50.dp, height = 36.dp),
+                    border = BorderStroke(1.dp, PureWhite.copy(alpha = 0.6f)),
+                    modifier = Modifier.size(width = 52.dp, height = 42.dp),
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
-                        modifier = Modifier.padding(4.dp),
+                        modifier = Modifier.padding(3.dp),
                     ) {
                         Image(
-                            painter = painterResource(id = R.drawable.ic_z407_silhouette),
+                            painter = painterResource(id = R.drawable.ic_z407_logo),
                             contentDescription = stringResource(R.string.speaker_image_description),
                             contentScale = ContentScale.Fit,
                             modifier = Modifier.fillMaxSize(),
@@ -520,7 +535,7 @@ private fun Z407TopBar(
                     Text(
                         text = stringResource(R.string.speaker_model_title),
                         style = MaterialTheme.typography.titleLarge,
-                        fontSize = 16.5.sp,
+                        fontSize = 17.sp,
                         color = PureWhite,
                     )
                     Text(
@@ -534,19 +549,65 @@ private fun Z407TopBar(
                 }
             }
 
-            // Right: Large Slide Switch for Connect / Disconnect
-            ConnectionSlideSwitch(
-                status = status,
-                onConnect = onConnectClick,
-                onDisconnect = onDisconnectClick,
-            )
+            // Right: Passive status indicator badge (Connect button removed from top bar as requested)
+            val (badgeBg, badgeText, badgeLabel) = when (status) {
+                ConnectionStatus.CONNECTED -> Triple(
+                    ConnectedGreenBg,
+                    ConnectedGreen,
+                    stringResource(R.string.status_connected),
+                )
+                ConnectionStatus.CONNECTING -> Triple(
+                    ConnectingAmberBg,
+                    ConnectingAmber,
+                    stringResource(R.string.status_connecting),
+                )
+                ConnectionStatus.DISCONNECTED -> Triple(
+                    PureWhite.copy(alpha = 0.16f),
+                    PureWhite.copy(alpha = 0.9f),
+                    stringResource(R.string.status_disconnected),
+                )
+            }
+
+            Surface(
+                shape = CircleShape,
+                color = badgeBg,
+                border = BorderStroke(1.dp, PureWhite.copy(alpha = 0.35f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        imageVector = when (status) {
+                            ConnectionStatus.CONNECTED -> Icons.Rounded.BluetoothConnected
+                            ConnectionStatus.CONNECTING -> Icons.AutoMirrored.Rounded.BluetoothSearching
+                            ConnectionStatus.DISCONNECTED -> Icons.Rounded.Bluetooth
+                        },
+                        contentDescription = badgeLabel,
+                        tint = badgeText,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    if (status == ConnectionStatus.CONNECTED) {
+                        Icon(
+                            imageVector = Icons.Rounded.SwapVert,
+                            contentDescription = null,
+                            tint = badgeText,
+                            modifier = Modifier.size(12.dp),
+                        )
+                    }
+                    Text(
+                        text = badgeLabel,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = badgeText,
+                    )
+                }
+            }
         }
     }
 }
 
-/**
- * Refined frosted-glass Reset pill button.
- */
 @Composable
 private fun GlassResetButton(
     enabled: Boolean,
@@ -618,7 +679,7 @@ private fun GlassResetButton(
                     )
                     Text(
                         text = "83-00",
-                        fontFamily = JetBrainsMonoFontFamily,
+                        fontFamily = FontFamily.Monospace,
                         fontSize = 9.sp,
                         color = if (enabled) SlateBlueText else InactiveContent,
                     )
@@ -628,9 +689,6 @@ private fun GlassResetButton(
     }
 }
 
-/**
- * Smaller circular music-note tone buttons (1, 2, 3, 4).
- */
 @Composable
 private fun SmallTonesRow(
     enabled: Boolean,
@@ -721,7 +779,7 @@ private fun SmallToneCircleButton(
                 )
                 Text(
                     text = number.toString(),
-                    fontFamily = JetBrainsMonoFontFamily,
+                    fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.sp,
                     color = if (enabled) DeepBlue else InactiveContent,
@@ -901,13 +959,13 @@ private fun BleLogCard(
                             ) {
                                 Text(
                                     text = entry.timestamp,
-                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontFamily = FontFamily.Monospace,
                                     fontSize = 10.sp,
                                     color = SlateBlueText,
                                 )
                                 Text(
                                     text = entry.message,
-                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontFamily = FontFamily.Monospace,
                                     fontSize = 11.sp,
                                     color = msgColor,
                                     fontWeight = if (entry.type == LogEntryType.RX) FontWeight.Bold else FontWeight.Normal,
