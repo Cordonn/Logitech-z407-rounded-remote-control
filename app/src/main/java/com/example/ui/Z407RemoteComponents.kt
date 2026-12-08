@@ -1,12 +1,10 @@
 package com.example.ui
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -16,10 +14,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,7 +42,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -57,23 +54,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -98,13 +89,6 @@ import com.example.ui.theme.SlateBlueText
 import com.example.z407remote.Z407BleController
 import kotlin.math.roundToInt
 
-data class FloatingCommandEffect(
-    val id: Long,
-    val icon: ImageVector,
-    val startCenter: Offset,
-    val tint: Color = RoyalBlue,
-)
-
 private val CrescentCurtainShape = GenericShape { size, _ ->
     val w = size.width
     val h = size.height
@@ -120,11 +104,9 @@ private val CrescentCurtainShape = GenericShape { size, _ ->
 fun PastelCurtainsHeader(
     uiState: Z407UiState,
     onEditMacClick: () -> Unit,
-    onHandshakeClick: (Offset) -> Unit,
+    onHandshakeClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var handshakeCenter by remember { mutableStateOf(Offset.Zero) }
-
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -132,7 +114,7 @@ fun PastelCurtainsHeader(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        // Left Curtain: Last Response (clear crisp monospace so 8 / C / all hex digits render unambiguously)
+        // Left Curtain: Last Response
         Surface(
             shape = CrescentCurtainShape,
             color = PastelCurtainLeft,
@@ -179,7 +161,7 @@ fun PastelCurtainsHeader(
             }
         }
 
-        // Center Curtain: Handshake — ALWAYS active & clickable even when disconnected
+        // Center Curtain: Handshake (always active & clickable)
         Surface(
             shape = CrescentCurtainShape,
             color = PastelCurtainCenter,
@@ -188,14 +170,11 @@ fun PastelCurtainsHeader(
             modifier = Modifier
                 .weight(1.06f)
                 .height(88.dp)
-                .onGloballyPositioned { coords ->
-                    handshakeCenter = coords.boundsInRoot().center
-                }
                 .clip(CrescentCurtainShape)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = ripple(color = RoyalBlue),
-                    onClick = { onHandshakeClick(handshakeCenter) },
+                    onClick = onHandshakeClick,
                 )
                 .testTag("handshake_button"),
         ) {
@@ -289,23 +268,20 @@ fun PastelCurtainsHeader(
 }
 
 /**
- * 4 large bubble buttons below the curtains:
- * - USB (81-03), Bluetooth (81-01) with nested Pair (82-00) matching Bluetooth's color with a dark border, AUX (81-02).
+ * Input bubbles below the curtains:
+ * - Left: USB (81-03)
+ * - Center: Large bubble cleanly sliced straight from top to bottom into Pair (82-00) on left and Bluetooth (81-01) on right
+ * - Right: AUX (81-02)
  * - Whichever mode (USB, Bluetooth, AUX) was pressed last stays green.
  */
 @Composable
 fun InputBubblesRow(
     enabled: Boolean,
     selectedInput: InputSource?,
-    onInputSelect: (ByteArray, String, InputSource, ImageVector, Offset) -> Unit,
-    onPairingClick: (Offset) -> Unit,
+    onInputSelect: (ByteArray, String, InputSource) -> Unit,
+    onPairingClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var usbCenter by remember { mutableStateOf(Offset.Zero) }
-    var btCenter by remember { mutableStateOf(Offset.Zero) }
-    var pairCenter by remember { mutableStateOf(Offset.Zero) }
-    var auxCenter by remember { mutableStateOf(Offset.Zero) }
-
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -323,76 +299,122 @@ fun InputBubblesRow(
                     Z407BleController.CMD_INPUT_USB,
                     "INPUT_USB",
                     InputSource.USB,
-                    Icons.Rounded.Usb,
-                    usbCenter,
                 )
             },
             modifier = Modifier
                 .weight(0.92f)
                 .height(82.dp)
-                .onGloballyPositioned { usbCenter = it.boundsInRoot().center }
                 .testTag("input_usb_button"),
         )
 
-        // Center Large Bubble: Bluetooth (81-01) + nested Pair (82-00) matching BT color with dark border
-        Box(
+        // Center Large Bubble: Straight top-to-bottom split between Pair (left) & Bluetooth (right), no dark ring
+        val btSelected = selectedInput == InputSource.BLUETOOTH
+        val btBg by animateColorAsState(
+            targetValue = when {
+                btSelected && enabled -> ConnectedGreen
+                btSelected && !enabled -> ConnectedGreen.copy(alpha = 0.72f)
+                !enabled -> InactiveSurface
+                else -> PureWhite
+            },
+            animationSpec = spring(),
+            label = "bt_bubble_bg",
+        )
+        val btBorder = when {
+            btSelected -> ConnectedGreen
+            !enabled -> InactiveBorder
+            else -> RoyalBlue.copy(alpha = 0.55f)
+        }
+        val btContent = when {
+            btSelected -> PureWhite
+            !enabled -> InactiveContent
+            else -> DeepBlue
+        }
+        val splitLineColor = when {
+            btSelected -> PureWhite.copy(alpha = 0.45f)
+            !enabled -> InactiveBorder
+            else -> RoyalBlue.copy(alpha = 0.30f)
+        }
+
+        Surface(
+            shape = CircleShape,
+            color = btBg,
+            border = BorderStroke(if (btSelected) 2.dp else 1.4.dp, btBorder),
+            shadowElevation = if (btSelected || enabled) 4.dp else 0.dp,
             modifier = Modifier
                 .weight(1.62f)
-                .height(90.dp),
-            contentAlignment = Alignment.Center,
+                .height(90.dp)
+                .clip(CircleShape),
         ) {
-            val btSelected = selectedInput == InputSource.BLUETOOTH
-            val btBg by animateColorAsState(
-                targetValue = when {
-                    btSelected && enabled -> ConnectedGreen
-                    btSelected && !enabled -> ConnectedGreen.copy(alpha = 0.72f)
-                    !enabled -> InactiveSurface
-                    else -> PureWhite
-                },
-                animationSpec = spring(),
-                label = "bt_bubble_bg",
-            )
-            val btBorder = when {
-                btSelected -> ConnectedGreen
-                !enabled -> InactiveBorder
-                else -> RoyalBlue.copy(alpha = 0.55f)
-            }
-            val btContent = when {
-                btSelected -> PureWhite
-                !enabled -> InactiveContent
-                else -> DeepBlue
-            }
-
-            // Main Bluetooth Bubble
-            Surface(
-                shape = CircleShape,
-                color = btBg,
-                border = BorderStroke(if (btSelected) 2.dp else 1.4.dp, btBorder),
-                shadowElevation = if (btSelected || enabled) 4.dp else 0.dp,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .onGloballyPositioned { btCenter = it.boundsInRoot().center }
-                    .clip(CircleShape)
-                    .clickable(
-                        enabled = enabled,
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = ripple(color = if (btSelected) PureWhite else RoyalBlue),
-                        onClick = {
-                            onInputSelect(
-                                Z407BleController.CMD_INPUT_BT,
-                                "INPUT_BT",
-                                InputSource.BLUETOOTH,
-                                Icons.Rounded.Bluetooth,
-                                btCenter,
-                            )
-                        },
-                    )
-                    .testTag("input_bt_button"),
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
+                // Left flat-cut half: Pair (82-00)
                 Column(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(start = 56.dp, end = 10.dp),
+                        .weight(0.85f)
+                        .fillMaxHeight()
+                        .clickable(
+                            enabled = enabled,
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = ripple(color = if (btSelected) PureWhite else RoyalBlue),
+                            onClick = onPairingClick,
+                        )
+                        .padding(start = 8.dp, end = 4.dp)
+                        .testTag("pairing_button"),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.BluetoothSearching,
+                        contentDescription = stringResource(R.string.action_pairing),
+                        tint = btContent,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.height(1.dp))
+                    Text(
+                        text = stringResource(R.string.action_pairing),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = btContent,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = "82-00",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 8.sp,
+                        color = btContent.copy(alpha = 0.85f),
+                        maxLines = 1,
+                    )
+                }
+
+                // Clean straight top-to-bottom cut line
+                Box(
+                    modifier = Modifier
+                        .width(1.5.dp)
+                        .fillMaxHeight()
+                        .background(splitLineColor),
+                )
+
+                // Right flat-cut half: Bluetooth (81-01)
+                Column(
+                    modifier = Modifier
+                        .weight(1.15f)
+                        .fillMaxHeight()
+                        .clickable(
+                            enabled = enabled,
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = ripple(color = if (btSelected) PureWhite else RoyalBlue),
+                            onClick = {
+                                onInputSelect(
+                                    Z407BleController.CMD_INPUT_BT,
+                                    "INPUT_BT",
+                                    InputSource.BLUETOOTH,
+                                )
+                            },
+                        )
+                        .padding(start = 4.dp, end = 10.dp)
+                        .testTag("input_bt_button"),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
@@ -400,7 +422,7 @@ fun InputBubblesRow(
                         imageVector = Icons.Rounded.Bluetooth,
                         contentDescription = stringResource(R.string.input_bt),
                         tint = btContent,
-                        modifier = Modifier.size(24.dp),
+                        modifier = Modifier.size(23.dp),
                     )
                     Text(
                         text = stringResource(R.string.input_bt),
@@ -414,55 +436,6 @@ fun InputBubblesRow(
                         fontFamily = FontFamily.Monospace,
                         fontSize = 9.5.sp,
                         color = btContent.copy(alpha = 0.85f),
-                    )
-                }
-            }
-
-            // Nested Pair Bubble: SAME background color as Bluetooth bubble, with a DARK border
-            val pairDarkBorder = if (enabled) NavyText else SlateBlueText.copy(alpha = 0.75f)
-            Surface(
-                shape = CircleShape,
-                color = btBg,
-                border = BorderStroke(2.dp, pairDarkBorder),
-                shadowElevation = if (enabled) 4.dp else 0.dp,
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .padding(start = 5.dp)
-                    .size(58.dp)
-                    .onGloballyPositioned { pairCenter = it.boundsInRoot().center }
-                    .clip(CircleShape)
-                    .clickable(
-                        enabled = enabled,
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = ripple(color = if (btSelected) PureWhite else RoyalBlue),
-                        onClick = { onPairingClick(pairCenter) },
-                    )
-                    .testTag("pairing_button"),
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                    modifier = Modifier.padding(2.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.BluetoothSearching,
-                        contentDescription = stringResource(R.string.action_pairing),
-                        tint = btContent,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Text(
-                        text = stringResource(R.string.action_pairing),
-                        fontSize = 8.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = btContent,
-                        maxLines = 1,
-                    )
-                    Text(
-                        text = "82-00",
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 7.sp,
-                        color = btContent.copy(alpha = 0.85f),
-                        maxLines = 1,
                     )
                 }
             }
@@ -480,14 +453,11 @@ fun InputBubblesRow(
                     Z407BleController.CMD_INPUT_AUX,
                     "INPUT_AUX",
                     InputSource.AUX,
-                    Icons.Rounded.Cable,
-                    auxCenter,
                 )
             },
             modifier = Modifier
                 .weight(0.92f)
                 .height(82.dp)
-                .onGloballyPositioned { auxCenter = it.boundsInRoot().center }
                 .testTag("input_aux_button"),
         )
     }
@@ -585,17 +555,13 @@ fun TallSteppedSliderColumn(
     plusTestTag: String,
     minusTestTag: String,
     onStepVibrate: () -> Unit,
-    onStepButtonClick: (delta: Int, icon: ImageVector, centerOffset: Offset) -> Unit,
-    onStepCommitted: (targetStep: Int, centerOffset: Offset) -> Unit,
+    onStepButtonClick: (delta: Int) -> Unit,
+    onStepCommitted: (targetStep: Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var previewStep by remember(currentStep) { mutableFloatStateOf(currentStep.toFloat()) }
     var lastVibratedStep by remember(currentStep) { mutableIntStateOf(currentStep) }
     var isDragging by remember { mutableStateOf(false) }
-
-    var sliderCenter by remember { mutableStateOf(Offset.Zero) }
-    var plusCenter by remember { mutableStateOf(Offset.Zero) }
-    var minusCenter by remember { mutableStateOf(Offset.Zero) }
 
     val displayedStep = if (isDragging) previewStep.roundToInt().coerceIn(0, maxSteps) else currentStep
 
@@ -623,13 +589,12 @@ fun TallSteppedSliderColumn(
                 shadowElevation = if (enabled) 2.dp else 0.dp,
                 modifier = Modifier
                     .size(48.dp)
-                    .onGloballyPositioned { plusCenter = it.boundsInRoot().center }
                     .clip(CircleShape)
                     .clickable(
                         enabled = enabled,
                         interactionSource = remember { MutableInteractionSource() },
                         indication = ripple(color = PureWhite),
-                        onClick = { onStepButtonClick(+1, Icons.Rounded.Add, plusCenter) },
+                        onClick = { onStepButtonClick(+1) },
                     )
                     .testTag(plusTestTag),
             ) {
@@ -643,7 +608,7 @@ fun TallSteppedSliderColumn(
                 }
             }
 
-            // Title & live percentage/step readout
+            // Title & live percentage readout
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     text = title,
@@ -667,7 +632,6 @@ fun TallSteppedSliderColumn(
                     .weight(1f)
                     .fillMaxWidth()
                     .padding(vertical = 4.dp)
-                    .onGloballyPositioned { sliderCenter = it.boundsInRoot().center }
                     .pointerInput(enabled, maxSteps, currentStep) {
                         if (!enabled) return@pointerInput
                         detectTapGestures { offset ->
@@ -677,7 +641,7 @@ fun TallSteppedSliderColumn(
                                 onStepVibrate()
                             }
                             previewStep = target.toFloat()
-                            onStepCommitted(target, sliderCenter)
+                            onStepCommitted(target)
                         }
                     }
                     .pointerInput(enabled, maxSteps) {
@@ -703,7 +667,7 @@ fun TallSteppedSliderColumn(
                             onDragEnd = {
                                 val target = previewStep.roundToInt().coerceIn(0, maxSteps)
                                 isDragging = false
-                                onStepCommitted(target, sliderCenter)
+                                onStepCommitted(target)
                             },
                             onDragCancel = {
                                 isDragging = false
@@ -775,13 +739,12 @@ fun TallSteppedSliderColumn(
                 shadowElevation = if (enabled) 1.dp else 0.dp,
                 modifier = Modifier
                     .size(48.dp)
-                    .onGloballyPositioned { minusCenter = it.boundsInRoot().center }
                     .clip(CircleShape)
                     .clickable(
                         enabled = enabled,
                         interactionSource = remember { MutableInteractionSource() },
                         indication = ripple(color = RoyalBlue),
-                        onClick = { onStepButtonClick(-1, Icons.Rounded.Remove, minusCenter) },
+                        onClick = { onStepButtonClick(-1) },
                     )
                     .testTag(minusTestTag),
             ) {
@@ -804,15 +767,11 @@ fun TallSteppedSliderColumn(
 @Composable
 fun HangingCircularMediaCluster(
     enabled: Boolean,
-    onPlayPauseClick: (Offset) -> Unit,
-    onPrevClick: (Offset) -> Unit,
-    onNextClick: (Offset) -> Unit,
+    onPlayPauseClick: () -> Unit,
+    onPrevClick: () -> Unit,
+    onNextClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var playCenter by remember { mutableStateOf(Offset.Zero) }
-    var prevCenter by remember { mutableStateOf(Offset.Zero) }
-    var nextCenter by remember { mutableStateOf(Offset.Zero) }
-
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -868,13 +827,12 @@ fun HangingCircularMediaCluster(
                 .align(Alignment.TopCenter)
                 .padding(top = 6.dp)
                 .size(86.dp)
-                .onGloballyPositioned { playCenter = it.boundsInRoot().center }
                 .clip(CircleShape)
                 .clickable(
                     enabled = enabled,
                     interactionSource = remember { MutableInteractionSource() },
                     indication = ripple(color = PureWhite),
-                    onClick = { onPlayPauseClick(playCenter) },
+                    onClick = onPlayPauseClick,
                 )
                 .testTag("play_pause_button"),
         ) {
@@ -913,13 +871,12 @@ fun HangingCircularMediaCluster(
                 shadowElevation = if (enabled) 4.dp else 0.dp,
                 modifier = Modifier
                     .size(58.dp)
-                    .onGloballyPositioned { prevCenter = it.boundsInRoot().center }
                     .clip(CircleShape)
                     .clickable(
                         enabled = enabled,
                         interactionSource = remember { MutableInteractionSource() },
                         indication = ripple(color = RoyalBlue),
-                        onClick = { onPrevClick(prevCenter) },
+                        onClick = onPrevClick,
                     )
                     .testTag("prev_button"),
             ) {
@@ -949,13 +906,12 @@ fun HangingCircularMediaCluster(
                 shadowElevation = if (enabled) 4.dp else 0.dp,
                 modifier = Modifier
                     .size(58.dp)
-                    .onGloballyPositioned { nextCenter = it.boundsInRoot().center }
                     .clip(CircleShape)
                     .clickable(
                         enabled = enabled,
                         interactionSource = remember { MutableInteractionSource() },
                         indication = ripple(color = RoyalBlue),
-                        onClick = { onNextClick(nextCenter) },
+                        onClick = onNextClick,
                     )
                     .testTag("next_button"),
             ) {
@@ -977,70 +933,6 @@ fun HangingCircularMediaCluster(
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-fun FloatingCommandOverlay(
-    effects: List<FloatingCommandEffect>,
-    onEffectFinished: (Long) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Box(modifier = modifier.fillMaxSize()) {
-        effects.forEach { effect ->
-            FloatingIconParticle(
-                effect = effect,
-                onFinished = { onEffectFinished(effect.id) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun FloatingIconParticle(
-    effect: FloatingCommandEffect,
-    onFinished: () -> Unit,
-) {
-    val progress = remember(effect.id) { Animatable(0f) }
-    val density = LocalDensity.current
-    val riseDistancePx = with(density) { 104.dp.toPx() }
-    val halfBoxPx = with(density) { 20.dp.toPx() }
-
-    LaunchedEffect(effect.id) {
-        progress.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(durationMillis = 720, easing = FastOutSlowInEasing),
-        )
-        onFinished()
-    }
-
-    val p = progress.value
-    val alpha = (1f - p).coerceIn(0f, 1f)
-    val scale = 0.95f + (0.35f * p)
-    val yOffset = effect.startCenter.y - halfBoxPx - (riseDistancePx * p)
-    val xOffset = effect.startCenter.x - halfBoxPx
-
-    Surface(
-        shape = CircleShape,
-        color = PureWhite.copy(alpha = alpha * 0.92f),
-        border = BorderStroke(1.dp, effect.tint.copy(alpha = alpha * 0.5f)),
-        modifier = Modifier
-            .offset { IntOffset(xOffset.roundToInt(), yOffset.roundToInt()) }
-            .size(40.dp)
-            .graphicsLayer {
-                this.alpha = alpha
-                this.scaleX = scale
-                this.scaleY = scale
-            },
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = effect.icon,
-                contentDescription = null,
-                tint = effect.tint,
-                modifier = Modifier.size(22.dp),
-            )
         }
     }
 }

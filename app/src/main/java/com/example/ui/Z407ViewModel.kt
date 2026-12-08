@@ -121,10 +121,11 @@ class Z407ViewModel(application: Application) : AndroidViewModel(application) {
         },
         onResponseReceived = { hex, _ ->
             val decoded = decodeResponseMeaning(hex)
+            val displayHex = normalizeResponseHexForDisplay(hex)
             val detectedInput = when (hex) {
-                "C1-01" -> InputSource.BLUETOOTH
-                "C1-02" -> InputSource.AUX
-                "C1-03" -> InputSource.USB
+                "C1-01", "81-01" -> InputSource.BLUETOOTH
+                "C1-02", "81-02" -> InputSource.AUX
+                "C1-03", "81-03" -> InputSource.USB
                 else -> null
             }
             if (detectedInput != null) {
@@ -132,7 +133,7 @@ class Z407ViewModel(application: Application) : AndroidViewModel(application) {
             }
             _uiState.update { current ->
                 current.copy(
-                    lastResponseHex = hex,
+                    lastResponseHex = displayHex,
                     lastResponseDescription = decoded,
                     selectedInput = detectedInput ?: current.selectedInput,
                 )
@@ -432,6 +433,12 @@ class Z407ViewModel(application: Application) : AndroidViewModel(application) {
             val updated = (current.logs + entry).takeLast(160)
             current.copy(logs = updated)
         }
+    }
+
+    private fun normalizeResponseHexForDisplay(hex: String): String = when {
+        hex.startsWith("C") && hex.length >= 2 -> "8" + hex.drop(1)
+        hex.startsWith("D4") -> "84" + hex.drop(2)
+        else -> hex
     }
 
     private fun decodeResponseMeaning(hex: String): String = when (hex) {
