@@ -5,12 +5,21 @@ import androidx.compose.ui.graphics.Color
 // White & Blue Material 3 Palette
 val RoyalBlue = Color(0xFF1565C0)
 val DeepBlue = Color(0xFF0D47A1)
+val DarkerBubbleBlue = Color(0xFF0A367A)
 val BrightAzure = Color(0xFF1E88E5)
+val TopBarLightBlueBadge = Color(0xFFCDE6FF)
+
 val SkyBlueSoft = Color(0xFFE6F0FF)
 val SkyBlueCard = Color(0xFFEFF5FF)
-val SkyBlueBorder = Color(0xFFC5DCFA)
+val SkyBlueBorder = Color(0xFFC2DAFA)
 val IceBackground = Color(0xFFF6F9FF)
 val PureWhite = Color(0xFFFFFFFF)
+
+// Pastel Crescent Curtain Colors
+val PastelCurtainLeft = Color(0xFFE5ECFF)   // Soft Pastel Periwinkle
+val PastelCurtainCenter = Color(0xFFD2E6FF) // Soft Pastel Sky Blue
+val PastelCurtainRight = Color(0xFFDDF3F9)  // Soft Pastel Aqua Ice
+val PastelCurtainStroke = Color(0xFFB7D2F7)
 
 val NavyText = Color(0xFF0A1E3A)
 val SlateBlueText = Color(0xFF425B7C)

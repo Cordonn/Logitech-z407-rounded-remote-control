@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="32dp"
+    android:viewportWidth="96"
+    android:viewportHeight="64">
+
+    <!-- Central Subwoofer -->
+    <path
+        android:fillColor="#111827"
+        android:pathData="M35,8 L61,8 C63.2,8 65,9.8 65,12 L65,50 C65,52.2 63.2,54 61,54 L35,54 C32.8,54 31,52.2 31,50 L31,12 C31,9.8 32.8,8 35,8 Z" />
+    <!-- Subwoofer Woofer Ring (White) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M48,14 A12,12 0 1,0 48,38 A12,12 0 1,0 48,14 Z" />
+    <!-- Subwoofer Inner Cone (Black) -->
+    <path
+        android:fillColor="#111827"
+        android:pathData="M48,17.5 A8.5,8.5 0 1,0 48,34.5 A8.5,8.5 0 1,0 48,17.5 Z" />
+    <!-- Subwoofer Center Dust Cap (White) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M48,23 A3,3 0 1,0 48,29 A3,3 0 1,0 48,23 Z" />
+    <!-- Subwoofer Bass Port (White) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M44,43 L52,43 C53.7,43 55,44.3 55,46 C55,47.7 53.7,49 52,49 L44,49 C42.3,49 41,47.7 41,46 C41,44.3 42.3,43 44,43 Z" />
+
+    <!-- Left Oval Satellite Speaker -->
+    <path
+        android:fillColor="#111827"
+        android:pathData="M11,29 L22,29 C25.9,29 29,32.1 29,36 L29,40 C29,43.9 25.9,47 22,47 L11,47 C7.1,47 4,43.9 4,40 L4,36 C4,32.1 7.1,29 11,29 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M11,31.5 L22,31.5 C24.5,31.5 26.5,33.5 26.5,36 L26.5,40 C26.5,42.5 24.5,44.5 22,44.5 L11,44.5 C8.5,44.5 6.5,42.5 6.5,40 L6.5,36 C6.5,33.5 8.5,31.5 11,31.5 Z" />
+    <path
+        android:fillColor="#111827"
+        android:pathData="M11.5,33 L21.5,33 C23.4,33 25,34.6 25,36.5 L25,39.5 C25,41.4 23.4,43 21.5,43 L11.5,43 C9.6,43 8,41.4 8,39.5 L8,36.5 C8,34.6 9.6,33 11.5,33 Z" />
+
+    <!-- Right Oval Satellite Speaker -->
+    <path
+        android:fillColor="#111827"
+        android:pathData="M74,29 L85,29 C88.9,29 92,32.1 92,36 L92,40 C92,43.9 88.9,47 85,47 L74,47 C70.1,47 67,43.9 67,40 L67,36 C67,32.1 70.1,29 74,29 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M74,31.5 L85,31.5 C87.5,31.5 89.5,33.5 89.5,36 L89.5,40 C89.5,42.5 87.5,44.5 85,44.5 L74,44.5 C71.5,44.5 69.5,42.5 69.5,40 L69.5,36 C69.5,33.5 71.5,31.5 74,31.5 Z" />
+    <path
+        android:fillColor="#111827"
+        android:pathData="M74.5,33 L84.5,33 C86.4,33 88,34.6 88,36.5 L88,39.5 C88,41.4 86.4,43 84.5,43 L74.5,43 C72.6,43 71,41.4 71,39.5 L71,36.5 C71,34.6 72.6,33 74.5,33 Z" />
+
+    <!-- Wireless Control Dial Puck -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M56,48 L72,48 C74.2,48 76,49.8 76,52 L76,56 C76,58.2 74.2,60 72,60 L56,60 C53.8,60 52,58.2 52,56 L52,52 C52,49.8 53.8,48 56,48 Z" />
+    <path
+        android:fillColor="#111827"
+        android:pathData="M57,49.5 L71,49.5 C72.7,49.5 74,50.8 74,52.5 L74,55.5 C74,57.2 72.7,58.5 71,58.5 L57,58.5 C55.3,58.5 54,57.2 54,55.5 L54,52.5 C54,50.8 55.3,49.5 57,49.5 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M64,51 A1.5,1.5 0 1,0 64,54 A1.5,1.5 0 1,0 64,51 Z" />
+</vector>

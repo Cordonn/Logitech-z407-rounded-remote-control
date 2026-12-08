@@ -67,6 +67,9 @@ class MainActivity : ComponentActivity() {
                     onCommandClick = { cmd, label, source ->
                         viewModel.sendCommand(cmd, label, source)
                     },
+                    onBassStepCommitted = { target -> viewModel.applyBassStepChange(target) },
+                    onVolumeStepCommitted = { target -> viewModel.applyVolumeStepChange(target) },
+                    onToggleLogExpanded = { viewModel.toggleLogExpanded() },
                     onClearLogs = { viewModel.clearLogs() },
                     onGetLogsText = { viewModel.formatLogsForClipboard() },
                 )

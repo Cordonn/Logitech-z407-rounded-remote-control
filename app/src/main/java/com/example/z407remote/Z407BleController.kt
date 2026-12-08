@@ -31,11 +31,11 @@ class Z407BleController(
         val WRITE_CHAR_UUID: UUID = UUID.fromString("c2e758b9-0e78-41e0-b0cb-98a593193fc5")
         val CCCD_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 
-        // دست‌دهی (Handshake)
+        // Handshake
         val CMD_HANDSHAKE_1 = byteArrayOf(0x84.toByte(), 0x05.toByte())
         val CMD_HANDSHAKE_2 = byteArrayOf(0x84.toByte(), 0x00.toByte())
 
-        // صدا و پخش
+        // Volume, Bass & Playback
         val CMD_VOL_UP = byteArrayOf(0x80.toByte(), 0x02.toByte())
         val CMD_VOL_DOWN = byteArrayOf(0x80.toByte(), 0x03.toByte())
         val CMD_BASS_UP = byteArrayOf(0x80.toByte(), 0x00.toByte())
@@ -44,18 +44,18 @@ class Z407BleController(
         val CMD_NEXT_TRACK = byteArrayOf(0x80.toByte(), 0x05.toByte())
         val CMD_PREV_TRACK = byteArrayOf(0x80.toByte(), 0x06.toByte())
 
-        // تغییر منبع ورودی
+        // Input Source Selection (AUX = 81-02, USB = 81-03)
         val CMD_INPUT_BT = byteArrayOf(0x81.toByte(), 0x01.toByte())
-        val CMD_INPUT_USB = byteArrayOf(0x81.toByte(), 0x02.toByte())
-        val CMD_INPUT_AUX = byteArrayOf(0x81.toByte(), 0x03.toByte())
+        val CMD_INPUT_AUX = byteArrayOf(0x81.toByte(), 0x02.toByte())
+        val CMD_INPUT_USB = byteArrayOf(0x81.toByte(), 0x03.toByte())
 
-        // صداهای سیستم
+        // System Tones
         val CMD_TONE_1 = byteArrayOf(0x85.toByte(), 0x01.toByte())
         val CMD_TONE_2 = byteArrayOf(0x85.toByte(), 0x02.toByte())
         val CMD_TONE_3 = byteArrayOf(0x85.toByte(), 0x03.toByte())
         val CMD_UNKNOWN_1 = byteArrayOf(0x85.toByte(), 0x00.toByte())
 
-        // دستورات حساس سیستم (با احتیاط استفاده شوند)
+        // Sensitive System Commands
         val CMD_PAIRING = byteArrayOf(0x82.toByte(), 0x00.toByte())
         val CMD_FACTORY_RESET = byteArrayOf(0x83.toByte(), 0x00.toByte())
     }
@@ -77,7 +77,7 @@ class Z407BleController(
     fun connect(macAddress: String = TARGET_MAC) {
         val adapter = bluetoothAdapter
         if (adapter == null || !adapter.isEnabled) {
-            onLog("خطا: بلوتوث خاموش یا در دسترس نیست.")
+            onLog("Error: Bluetooth is turned off or unavailable.")
             onConnectionStateChanged(false)
             return
         }
@@ -86,13 +86,13 @@ class Z407BleController(
         val device: BluetoothDevice = try {
             adapter.getRemoteDevice(normalizedMac)
         } catch (e: IllegalArgumentException) {
-            onLog("خطا: آدرس MAC نامعتبر است: $normalizedMac")
+            onLog("Error: Invalid MAC address: $normalizedMac")
             onConnectionStateChanged(false)
             return
         }
 
         closeGattInternal()
-        onLog("در حال اتصال BLE (TRANSPORT_LE) به $normalizedMac ...")
+        onLog("Connecting BLE (TRANSPORT_LE) to $normalizedMac ...")
 
         try {
             gatt = device.connectGatt(
@@ -102,11 +102,11 @@ class Z407BleController(
                 BluetoothDevice.TRANSPORT_LE,
             )
             if (gatt == null) {
-                onLog("خطا: ایجاد اتصال GATT ناموفق بود.")
+                onLog("Error: Failed to create GATT connection.")
                 onConnectionStateChanged(false)
             }
         } catch (se: SecurityException) {
-            onLog("خطا: مجوز بلوتوث صادر نشده است (${se.message}).")
+            onLog("Error: Missing Bluetooth permission (${se.message}).")
             onConnectionStateChanged(false)
         }
     }
@@ -114,7 +114,7 @@ class Z407BleController(
     @SuppressLint("MissingPermission")
     fun disconnect() {
         if (gatt != null) {
-            onLog("قطع اتصال GATT...")
+            onLog("Disconnecting GATT...")
         }
         closeGattInternal()
         onNotificationsReady(false)
@@ -142,7 +142,7 @@ class Z407BleController(
         val currentGatt = gatt
         val targetChar = writeCharacteristic
         if (currentGatt == null || targetChar == null) {
-            onLog("خطا: هنوز به مشخصه نوشتن (c2e758b9-...) متصل نیستید.")
+            onLog("Error: Write characteristic (c2e758b9-...) is not ready.")
             return
         }
 
@@ -158,16 +158,16 @@ class Z407BleController(
                         BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
                     }
                 val status = currentGatt.writeCharacteristic(targetChar, command, writeType)
-                onLog("ارسال $info -> status=$status")
+                onLog("TX $info -> status=$status")
             } else {
                 @Suppress("DEPRECATION")
                 targetChar.value = command
                 @Suppress("DEPRECATION")
                 val started = currentGatt.writeCharacteristic(targetChar)
-                onLog("ارسال $info -> started=$started")
+                onLog("TX $info -> started=$started")
             }
         } catch (se: SecurityException) {
-            onLog("خطا در ارسال فرمان به علت نبود مجوز: ${se.message}")
+            onLog("Error sending command (missing permission): ${se.message}")
         }
     }
 
@@ -187,7 +187,7 @@ class Z407BleController(
             currentGatt.setCharacteristicNotification(characteristic, true)
             val descriptor = characteristic.getDescriptor(CCCD_UUID)
             if (descriptor == null) {
-                onLog("هشدار: Descriptor 0x2902 پیدا نشد.")
+                onLog("Warning: Descriptor 0x2902 not found.")
                 return
             }
 
@@ -200,9 +200,9 @@ class Z407BleController(
                 @Suppress("DEPRECATION")
                 currentGatt.writeDescriptor(descriptor)
             }
-            onLog("در حال فعال‌سازی Notification روی b84ac9c6-... (0x2902 = 01-00)...")
+            onLog("Enabling notifications on b84ac9c6-... (0x2902 = 01-00)...")
         } catch (se: SecurityException) {
-            onLog("خطا در فعال‌سازی Notification: ${se.message}")
+            onLog("Error enabling notifications: ${se.message}")
         }
     }
 
@@ -211,7 +211,7 @@ class Z407BleController(
         @SuppressLint("MissingPermission")
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
             if (status != BluetoothGatt.GATT_SUCCESS) {
-                onLog("خطای وضعیت اتصال: status=$status, newState=$newState")
+                onLog("Error: Connection status=$status, newState=$newState")
                 closeGattInternal()
                 onNotificationsReady(false)
                 onConnectionStateChanged(false)
@@ -220,16 +220,16 @@ class Z407BleController(
 
             when (newState) {
                 BluetoothProfile.STATE_CONNECTED -> {
-                    onLog("متصل شد (CONNECTED). در حال کشف سرویس‌ها...")
+                    onLog("Connected. Discovering GATT services...")
                     onConnectionStateChanged(true)
                     try {
                         gatt.discoverServices()
                     } catch (se: SecurityException) {
-                        onLog("خطا در کشف سرویس‌ها: ${se.message}")
+                        onLog("Error discovering services: ${se.message}")
                     }
                 }
                 BluetoothProfile.STATE_DISCONNECTED -> {
-                    onLog("اتصال قطع شد (DISCONNECTED).")
+                    onLog("Disconnected.")
                     closeGattInternal()
                     onNotificationsReady(false)
                     onConnectionStateChanged(false)
@@ -239,13 +239,13 @@ class Z407BleController(
 
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
             if (status != BluetoothGatt.GATT_SUCCESS) {
-                onLog("خطا در کشف سرویس‌ها: status=$status")
+                onLog("Error: Service discovery failed (status=$status)")
                 return
             }
 
             val service = gatt.getService(SERVICE_UUID)
             if (service == null) {
-                onLog("خطا: سرویس 0xFDC2 پیدا نشد.")
+                onLog("Error: Service 0xFDC2 not found.")
                 return
             }
 
@@ -253,11 +253,11 @@ class Z407BleController(
             writeCharacteristic = service.getCharacteristic(WRITE_CHAR_UUID)
 
             if (notifyCharacteristic == null || writeCharacteristic == null) {
-                onLog("خطا: مشخصه‌های خواندن/نوتیفیکیشن یا نوشتن در سرویس 0xFDC2 یافت نشدند.")
+                onLog("Error: Required characteristics missing in service 0xFDC2.")
                 return
             }
 
-            onLog("سرویس 0xFDC2 و مشخصه‌ها پیدا شدند.")
+            onLog("Found service 0xFDC2 and characteristics.")
             enableNotifications(gatt, notifyCharacteristic!!)
         }
 
@@ -268,10 +268,10 @@ class Z407BleController(
         ) {
             if (descriptor.uuid == CCCD_UUID) {
                 if (status == BluetoothGatt.GATT_SUCCESS) {
-                    onLog("نوتیفیکیشن روی مشخصه b84ac9c6-... فعال شد.")
+                    onLog("Notifications enabled on b84ac9c6-....")
                     onNotificationsReady(true)
                 } else {
-                    onLog("خطا در فعال‌سازی نوتیفیکیشن: status=$status")
+                    onLog("Error enabling notifications: status=$status")
                     onNotificationsReady(false)
                 }
             }
@@ -283,7 +283,7 @@ class Z407BleController(
             status: Int,
         ) {
             if (characteristic.uuid == WRITE_CHAR_UUID) {
-                onLog("نتیجه نوشتن روی مشخصه c2e758b9-...: status=$status")
+                onLog("Write ack on c2e758b9-...: status=$status")
             }
         }
 
@@ -294,7 +294,7 @@ class Z407BleController(
         ) {
             if (characteristic.uuid == NOTIFY_CHAR_UUID) {
                 val hex = value.toHexString()
-                onLog("پاسخ دریافت شد: $hex")
+                onLog("RX $hex")
                 onResponseReceived(hex, value)
             }
         }
@@ -309,7 +309,7 @@ class Z407BleController(
                 val data = characteristic.value ?: return
                 if (characteristic.uuid == NOTIFY_CHAR_UUID) {
                     val hex = data.toHexString()
-                    onLog("پاسخ دریافت شد: $hex")
+                    onLog("RX $hex")
                     onResponseReceived(hex, data)
                 }
             }

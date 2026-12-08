@@ -1,63 +1,57 @@
 <resources>
     <string name="app_name">Z407 Remote</string>
     <string name="speaker_model_title">Logitech Z407</string>
-    <string name="speaker_subtitle">کنترلر بلوتوث BLE</string>
-    <string name="speaker_image_description">تصویر سیستم صوتی Logitech Z407</string>
+    <string name="brand_byline">by cordonn</string>
+    <string name="speaker_image_description">Logitech Z407 2.1 speaker and dial icon</string>
 
-    <string name="status_connected">متصل</string>
-    <string name="status_connecting">در حال اتصال…</string>
-    <string name="status_disconnected">قطع</string>
+    <string name="action_connect">Connect</string>
+    <string name="status_connected">Connected</string>
+    <string name="status_connecting">Connecting…</string>
+    <string name="status_disconnected">Disconnected</string>
+    <string name="action_disconnect">Disconnect</string>
 
-    <string name="label_last_response">آخرین پاسخ</string>
+    <string name="label_last_response">LAST RESPONSE</string>
     <string name="no_response_yet">—</string>
-    <string name="label_mac_address">آدرس MAC</string>
-    <string name="action_edit_mac">ویرایش آدرس MAC</string>
-    <string name="dialog_mac_title">تنظیم آدرس MAC اسپیکر</string>
-    <string name="dialog_mac_hint">مثال: D3:81:93:95:6C:C4</string>
-    <string name="action_save">ذخیره</string>
-    <string name="action_cancel">انصراف</string>
-    <string name="action_reset_default">پیش‌فرض</string>
+    <string name="label_mac_address">MAC</string>
+    <string name="action_edit_mac">Edit MAC address</string>
+    <string name="dialog_mac_title">Speaker MAC Address</string>
+    <string name="dialog_mac_hint">Example: D3:81:93:95:6C:C4</string>
+    <string name="action_save">Save</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_reset_default">Default</string>
 
-    <string name="action_connect">اتصال به اسپیکر</string>
-    <string name="action_disconnect">قطع اتصال</string>
     <string name="action_handshake">Handshake</string>
-    <string name="handshake_codes">84-05 و 84-00</string>
-    <string name="action_grant_permission">اعطای مجوز بلوتوث</string>
-    <string name="permission_banner_title">مجوز بلوتوث لازم است</string>
-    <string name="permission_banner_desc">برای اتصال BLE به اسپیکر Logitech Z407 در اندروید ۱۲ به بالا، مجوز BLUETOOTH_CONNECT و BLUETOOTH_SCAN لازم است.</string>
+    <string name="handshake_codes">84-05 / 84-00</string>
+    <string name="action_grant_permission">Grant Permission</string>
+    <string name="permission_banner_title">Bluetooth Permission Required</string>
+    <string name="permission_banner_desc">Grant BLUETOOTH_CONNECT and BLUETOOTH_SCAN to control Logitech Z407 via BLE.</string>
 
-    <string name="section_playback">پخش و صدا</string>
-    <string name="action_prev_track">قبلی</string>
-    <string name="action_play_pause">پخش / مکث</string>
-    <string name="action_next_track">بعدی</string>
-    <string name="action_vol_up">افزایش صدا</string>
-    <string name="action_vol_down">کاهش صدا</string>
-    <string name="action_bass_up">افزایش بیس</string>
-    <string name="action_bass_down">کاهش بیس</string>
-    <string name="label_volume">صدا</string>
-    <string name="label_bass">بیس</string>
-
-    <string name="section_input_source">منبع ورودی</string>
-    <string name="input_bt">بلوتوث</string>
     <string name="input_usb">USB</string>
+    <string name="input_bt">Bluetooth</string>
     <string name="input_aux">AUX</string>
+    <string name="action_pairing">Pair</string>
 
-    <string name="section_system_tones">صداهای سیستم و پیشرفته</string>
-    <string name="action_tone_1">آهنگ ۱</string>
-    <string name="action_tone_2">آهنگ ۲</string>
-    <string name="action_tone_3">آهنگ ۳</string>
-    <string name="action_tone_0">کد 85-00</string>
-    <string name="action_pairing">حالت جفت‌سازی</string>
-    <string name="action_factory_reset">بازنشانی کارخانه</string>
-    <string name="confirm_dangerous_title">تایید دستور حساس</string>
-    <string name="confirm_pairing_message">آیا مطمئن هستید که می‌خواهید دستور جفت‌سازی (82-00) را ارسال کنید؟</string>
-    <string name="confirm_factory_reset_message">هشدار: این دستور اسپیکر را به تنظیمات کارخانه (83-00) بازنشانی می‌کند. ادامه می‌دهید؟</string>
-    <string name="action_confirm">تایید و ارسال</string>
+    <string name="label_bass">BASS</string>
+    <string name="label_volume">VOL</string>
+    <string name="action_prev_track">Prev</string>
+    <string name="action_play_pause">Play / Pause</string>
+    <string name="action_next_track">Next</string>
 
-    <string name="section_ble_log">گزارش رویدادها و پاسخ‌های BLE</string>
-    <string name="action_clear_log">پاک کردن</string>
-    <string name="action_copy_log">کپی</string>
-    <string name="log_empty_state">هنوز رویدادی ثبت نشده است. دکمه «اتصال به اسپیکر» را بزنید.</string>
-    <string name="log_copied_feedback">لاگ در کلیپ‌بورد کپی شد</string>
-    <string name="ble_service_badge">FDC2 • Notify b84ac9c6 • Write c2e758b9</string>
+    <string name="action_factory_reset">Reset</string>
+    <string name="action_tone_1">1</string>
+    <string name="action_tone_2">2</string>
+    <string name="action_tone_3">3</string>
+    <string name="action_tone_4">4</string>
+    <string name="tone_description">System Tone %1$d</string>
+
+    <string name="confirm_dangerous_title">Confirm System Command</string>
+    <string name="confirm_pairing_message">Send Bluetooth pairing mode command (82-00) to the speaker?</string>
+    <string name="confirm_factory_reset_message">Warning: This will send a Factory Reset command (83-00) to your Z407 speaker. Continue?</string>
+    <string name="action_confirm">Confirm &amp; Send</string>
+
+    <string name="section_ble_log">BLE Event Log</string>
+    <string name="action_clear_log">Clear</string>
+    <string name="action_copy_log">Copy</string>
+    <string name="log_empty_state">No BLE events yet. Tap Connect to start.</string>
+    <string name="log_copied_feedback">BLE log copied to clipboard</string>
 </resources>
