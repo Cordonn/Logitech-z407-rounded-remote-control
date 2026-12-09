@@ -73,8 +73,8 @@ data class Z407UiState(
     val lastResponseHex: String = "",
     val lastResponseDescription: String = "",
     val selectedInput: InputSource? = null,
-    val bassLevel: Int = 50,
-    val volumeLevel: Int = 50,
+    val bassLevel: Int = 8,
+    val volumeLevel: Int = 16,
     val isLogExpanded: Boolean = false,
     val hasBluetoothPermissions: Boolean = false,
     val isBluetoothEnabled: Boolean = true,
@@ -84,15 +84,15 @@ data class Z407UiState(
 class Z407ViewModel(application: Application) : AndroidViewModel(application) {
 
     companion object {
-        const val BASS_MAX_STEPS = 100
-        const val VOLUME_MAX_STEPS = 100
+        const val BASS_MAX_STEPS = 15
+        const val VOLUME_MAX_STEPS = 32
         private const val BURST_STEP_DELAY_MS = 40L
         private const val FORCE_RECONNECT_INTERVAL_MS = 2600L
 
         private val KEY_LOG_EXPANDED = booleanPreferencesKey("log_expanded")
         private val KEY_MAC_ADDRESS = stringPreferencesKey("mac_address")
-        private val KEY_BASS_LEVEL = intPreferencesKey("bass_level_v2")
-        private val KEY_VOLUME_LEVEL = intPreferencesKey("volume_level_v2")
+        private val KEY_BASS_LEVEL = intPreferencesKey("bass_level_v3")
+        private val KEY_VOLUME_LEVEL = intPreferencesKey("volume_level_v3")
         private val KEY_SELECTED_INPUT = stringPreferencesKey("selected_input")
     }
 
@@ -220,8 +220,8 @@ class Z407ViewModel(application: Application) : AndroidViewModel(application) {
                 current.copy(
                     isLogExpanded = prefs[KEY_LOG_EXPANDED] ?: false,
                     macAddress = prefs[KEY_MAC_ADDRESS] ?: Z407BleController.TARGET_MAC,
-                    bassLevel = (prefs[KEY_BASS_LEVEL] ?: 50).coerceIn(0, BASS_MAX_STEPS),
-                    volumeLevel = (prefs[KEY_VOLUME_LEVEL] ?: 50).coerceIn(0, VOLUME_MAX_STEPS),
+                    bassLevel = (prefs[KEY_BASS_LEVEL] ?: 8).coerceIn(0, BASS_MAX_STEPS),
+                    volumeLevel = (prefs[KEY_VOLUME_LEVEL] ?: 16).coerceIn(0, VOLUME_MAX_STEPS),
                     selectedInput = savedInput ?: current.selectedInput,
                 )
             }

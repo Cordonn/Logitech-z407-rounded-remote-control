@@ -618,10 +618,10 @@ fun TallSteppedSliderColumn(
                     letterSpacing = 0.5.sp,
                 )
                 Text(
-                    text = "$displayedStep%",
+                    text = "$displayedStep",
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     color = if (enabled) NavyText else InactiveContent,
                 )
             }
@@ -692,10 +692,11 @@ fun TallSteppedSliderColumn(
                         cornerRadius = CornerRadius(trackWidth / 2f, trackWidth / 2f),
                     )
 
-                    val visualTicks = 20
+                    val visualTicks = maxSteps.coerceAtLeast(1)
+                    val majorInterval = if (visualTicks == 32) 8 else 5
                     for (i in 0..visualTicks) {
                         val y = topPad + usableHeight * (1f - i.toFloat() / visualTicks.toFloat())
-                        val isMajor = i % 5 == 0
+                        val isMajor = i % majorInterval == 0
                         drawLine(
                             color = if (enabled) SkyBlueBorder else InactiveBorder,
                             start = Offset(trackLeft - if (isMajor) 7.dp.toPx() else 4.dp.toPx(), y),

@@ -795,10 +795,11 @@ private fun BleLogCard(
 ) {
     val listState = rememberLazyListState()
     val reversedLogs = remember(logs) { logs.asReversed() }
+    val latestLogId = reversedLogs.firstOrNull()?.id
 
-    LaunchedEffect(logs.size) {
-        if (logs.isNotEmpty()) {
-            listState.animateScrollToItem(0)
+    LaunchedEffect(latestLogId) {
+        if (latestLogId != null) {
+            listState.scrollToItem(0)
         }
     }
 
