@@ -351,13 +351,39 @@ class Z407ViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun stepBass(delta: Int) {
+        if (delta == 0) return
         vibratePulse()
-        applyBassStepChange(_uiState.value.bassLevel + delta)
+        val updated = (_uiState.value.bassLevel + delta).coerceIn(0, BASS_MAX_STEPS)
+        if (updated != _uiState.value.bassLevel) {
+            _uiState.update { it.copy(bassLevel = updated) }
+            viewModelScope.launch {
+                getApplication<Application>().z407DataStore.edit { prefs ->
+                    prefs[KEY_BASS_LEVEL] = updated
+                }
+            }
+        }
+        val count = abs(delta)
+        val command = if (delta > 0) Z407BleController.CMD_BASS_UP else Z407BleController.CMD_BASS_DOWN
+        val label = if (delta > 0) "BASS_UP" else "BASS_DOWN"
+        enqueueRepeatedCommand(command, label, count)
     }
 
     fun stepVolume(delta: Int) {
+        if (delta == 0) return
         vibratePulse()
-        applyVolumeStepChange(_uiState.value.volumeLevel + delta)
+        val updated = (_uiState.value.volumeLevel + delta).coerceIn(0, VOLUME_MAX_STEPS)
+        if (updated != _uiState.value.volumeLevel) {
+            _uiState.update { it.copy(volumeLevel = updated) }
+            viewModelScope.launch {
+                getApplication<Application>().z407DataStore.edit { prefs ->
+                    prefs[KEY_VOLUME_LEVEL] = updated
+                }
+            }
+        }
+        val count = abs(delta)
+        val command = if (delta > 0) Z407BleController.CMD_VOL_UP else Z407BleController.CMD_VOL_DOWN
+        val label = if (delta > 0) "VOL_UP" else "VOL_DOWN"
+        enqueueRepeatedCommand(command, label, count)
     }
 
     fun applyBassStepChange(targetStep: Int) {

@@ -54,7 +54,7 @@
     <string name="action_confirm">Confirm &amp; Send</string>
 
     <string name="section_ble_log">BLE Event Log</string>
-    <string name="action_clear_log">Clear</string>
+    <string name="action_clear_log">Delete</string>
     <string name="action_copy_log">Copy</string>
     <string name="log_empty_state">No BLE events yet. Tap Connect to start.</string>
     <string name="log_copied_feedback">BLE log copied to clipboard</string>

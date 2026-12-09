@@ -53,7 +53,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -773,124 +772,141 @@ private fun BleLogCard(
     onCopy: () -> Unit,
 ) {
     val listState = rememberLazyListState()
+    val reversedLogs = remember(logs) { logs.asReversed() }
 
     LaunchedEffect(logs.size) {
         if (logs.isNotEmpty()) {
-            listState.animateScrollToItem(logs.lastIndex)
+            listState.animateScrollToItem(0)
         }
     }
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = PureWhite),
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 160.dp, max = 220.dp)
+            .testTag("ble_log_box"),
+        shape = RoundedCornerShape(16.dp),
+        color = SkyBlueCard,
         border = BorderStroke(1.dp, SkyBlueBorder),
     ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            if (reversedLogs.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(160.dp)
+                        .padding(16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(R.string.log_empty_state),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = SlateBlueText,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    reverseLayout = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 160.dp, max = 220.dp),
+                    contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 30.dp, bottom = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Bottom),
+                ) {
+                    items(reversedLogs, key = { it.id }) { entry ->
+                        val msgColor = when (entry.type) {
+                            LogEntryType.TX -> RoyalBlue
+                            LogEntryType.RX -> ConnectedGreen
+                            LogEntryType.ERROR -> AlertRed
+                            LogEntryType.INFO -> NavyText
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            Text(
+                                text = entry.timestamp,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.sp,
+                                color = SlateBlueText,
+                            )
+                            Text(
+                                text = entry.message,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                color = msgColor,
+                                fontWeight = if (entry.type == LogEntryType.RX) FontWeight.Bold else FontWeight.Normal,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Very small Copy & Delete buttons in top-right corner
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(
-                    text = stringResource(R.string.section_ble_log),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = NavyText,
-                )
-                Row {
-                    IconButton(
-                        onClick = onCopy,
-                        enabled = logs.isNotEmpty(),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("copy_log_button"),
+                Surface(
+                    onClick = onCopy,
+                    enabled = logs.isNotEmpty(),
+                    shape = RoundedCornerShape(7.dp),
+                    color = PureWhite.copy(alpha = 0.9f),
+                    border = BorderStroke(0.8.dp, SkyBlueBorder),
+                    modifier = Modifier.testTag("copy_log_button"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.ContentCopy,
                             contentDescription = stringResource(R.string.action_copy_log),
                             tint = if (logs.isNotEmpty()) RoyalBlue else SlateBlueText.copy(alpha = 0.4f),
-                            modifier = Modifier.size(19.dp),
+                            modifier = Modifier.size(10.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.action_copy_log),
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (logs.isNotEmpty()) RoyalBlue else SlateBlueText.copy(alpha = 0.4f),
                         )
                     }
-                    IconButton(
-                        onClick = onClear,
-                        enabled = logs.isNotEmpty(),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("clear_log_button"),
+                }
+
+                Surface(
+                    onClick = onClear,
+                    enabled = logs.isNotEmpty(),
+                    shape = RoundedCornerShape(7.dp),
+                    color = PureWhite.copy(alpha = 0.9f),
+                    border = BorderStroke(0.8.dp, if (logs.isNotEmpty()) AlertRed.copy(alpha = 0.35f) else SkyBlueBorder),
+                    modifier = Modifier.testTag("clear_log_button"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.DeleteOutline,
                             contentDescription = stringResource(R.string.action_clear_log),
                             tint = if (logs.isNotEmpty()) AlertRed else SlateBlueText.copy(alpha = 0.4f),
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(10.dp),
                         )
-                    }
-                }
-            }
-
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 160.dp, max = 220.dp)
-                    .testTag("ble_log_box"),
-                shape = RoundedCornerShape(14.dp),
-                color = SkyBlueCard,
-                border = BorderStroke(1.dp, SkyBlueBorder),
-            ) {
-                if (logs.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(160.dp)
-                            .padding(16.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
                         Text(
-                            text = stringResource(R.string.log_empty_state),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = SlateBlueText,
-                            textAlign = TextAlign.Center,
+                            text = stringResource(R.string.action_clear_log),
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (logs.isNotEmpty()) AlertRed else SlateBlueText.copy(alpha = 0.4f),
                         )
-                    }
-                } else {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        items(logs, key = { it.id }) { entry ->
-                            val msgColor = when (entry.type) {
-                                LogEntryType.TX -> RoyalBlue
-                                LogEntryType.RX -> ConnectedGreen
-                                LogEntryType.ERROR -> AlertRed
-                                LogEntryType.INFO -> NavyText
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.Top,
-                            ) {
-                                Text(
-                                    text = entry.timestamp,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 10.sp,
-                                    color = SlateBlueText,
-                                )
-                                Text(
-                                    text = entry.message,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 11.sp,
-                                    color = msgColor,
-                                    fontWeight = if (entry.type == LogEntryType.RX) FontWeight.Bold else FontWeight.Normal,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
                     }
                 }
             }
