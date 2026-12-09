@@ -808,12 +808,12 @@ private fun BleLogCard(
             } else {
                 LazyColumn(
                     state = listState,
-                    reverseLayout = true,
+                    reverseLayout = false,
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 160.dp, max = 220.dp),
                     contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 30.dp, bottom = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Bottom),
+                    verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Top),
                 ) {
                     items(reversedLogs, key = { it.id }) { entry ->
                         val msgColor = when (entry.type) {
