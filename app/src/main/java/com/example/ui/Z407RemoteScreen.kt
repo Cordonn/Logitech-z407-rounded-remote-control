@@ -117,6 +117,7 @@ import kotlinx.coroutines.launch
 fun Z407RemoteScreen(
     uiState: Z407UiState,
     onRequestPermissions: () -> Unit,
+    onForceConnectClick: () -> Unit,
     onHandshakeClick: () -> Unit,
     onUpdateMac: (String) -> Unit,
     onCommandClick: (ByteArray, String, InputSource?) -> Unit,
@@ -146,7 +147,12 @@ fun Z407RemoteScreen(
         }
     }
 
-    val isConnected = uiState.connectionStatus == ConnectionStatus.CONNECTED
+    val isConnected = uiState.connectionStatus == ConnectionStatus.CONNECTED && uiState.notificationsReady
+    val effectiveStatus = when {
+        isConnected -> ConnectionStatus.CONNECTED
+        uiState.connectionStatus == ConnectionStatus.CONNECTED -> ConnectionStatus.CONNECTING
+        else -> uiState.connectionStatus
+    }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Scaffold(
@@ -160,7 +166,10 @@ fun Z407RemoteScreen(
                 )
             },
             topBar = {
-                Z407TopBar(status = uiState.connectionStatus)
+                Z407TopBar(
+                    status = effectiveStatus,
+                    onStatusClick = onForceConnectClick,
+                )
             },
         ) { innerPadding ->
             Column(
@@ -370,6 +379,10 @@ fun Z407RemoteScreen(
                     onButtonVibrate()
                     showMacDialog = false
                 },
+                onForceConnect = {
+                    onForceConnectClick()
+                    showMacDialog = false
+                },
                 onSave = { newMac ->
                     onUpdateMac(newMac)
                     showMacDialog = false
@@ -428,6 +441,7 @@ fun Z407RemoteScreen(
 @Composable
 private fun Z407TopBar(
     status: ConnectionStatus,
+    onStatusClick: () -> Unit,
 ) {
     Surface(
         color = RoyalBlue,
@@ -505,6 +519,14 @@ private fun Z407TopBar(
                 shape = CircleShape,
                 color = badgeBg,
                 border = BorderStroke(1.dp, PureWhite.copy(alpha = 0.35f)),
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = ripple(color = PureWhite),
+                        onClick = onStatusClick,
+                    )
+                    .testTag("connection_status_badge"),
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -517,7 +539,7 @@ private fun Z407TopBar(
                             ConnectionStatus.CONNECTING -> Icons.AutoMirrored.Rounded.BluetoothSearching
                             ConnectionStatus.DISCONNECTED -> Icons.Rounded.Bluetooth
                         },
-                        contentDescription = badgeLabel,
+                        contentDescription = stringResource(R.string.action_force_connect),
                         tint = badgeText,
                         modifier = Modifier.size(14.dp),
                     )
@@ -918,6 +940,7 @@ private fun BleLogCard(
 private fun MacAddressDialog(
     currentMac: String,
     onDismiss: () -> Unit,
+    onForceConnect: () -> Unit,
     onSave: (String) -> Unit,
 ) {
     var macInput by remember(currentMac) { mutableStateOf(currentMac) }
@@ -945,14 +968,31 @@ private fun MacAddressDialog(
                         .fillMaxWidth()
                         .testTag("mac_address_input"),
                 )
-                TextButton(
-                    onClick = { macInput = Z407BleController.TARGET_MAC },
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = "${stringResource(R.string.action_reset_default)}: ${Z407BleController.TARGET_MAC}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = RoyalBlue,
-                    )
+                    TextButton(
+                        onClick = { macInput = Z407BleController.TARGET_MAC },
+                    ) {
+                        Text(
+                            text = "${stringResource(R.string.action_reset_default)}: ${Z407BleController.TARGET_MAC}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = RoyalBlue,
+                        )
+                    }
+                    TextButton(
+                        onClick = onForceConnect,
+                        modifier = Modifier.testTag("force_connect_button"),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.action_force_connect),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = ConnectedGreen,
+                        )
+                    }
                 }
             }
         },

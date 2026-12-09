@@ -1,5 +1,6 @@
 package com.example.z407remote
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
@@ -9,10 +10,17 @@ import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
+import android.bluetooth.le.BluetoothLeScanner
+import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanFilter
+import android.bluetooth.le.ScanResult
+import android.bluetooth.le.ScanSettings
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import androidx.core.content.ContextCompat
 import java.util.UUID
 
 class Z407BleController(
@@ -58,7 +66,17 @@ class Z407BleController(
         // Sensitive System Commands
         val CMD_PAIRING = byteArrayOf(0x82.toByte(), 0x00.toByte())
         val CMD_FACTORY_RESET = byteArrayOf(0x83.toByte(), 0x00.toByte())
+
+        private const val SCAN_TIMEOUT_MS = 2200L
+        private const val CONNECT_TIMEOUT_MS = 7500L
+        private const val DISCOVERY_TIMEOUT_MS = 5000L
+        private const val WRITE_TIMEOUT_MS = 450L
     }
+
+    private data class QueuedWrite(
+        val command: ByteArray,
+        val label: String,
+    )
 
     private val bluetoothManager: BluetoothManager? =
         context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
@@ -67,53 +85,199 @@ class Z407BleController(
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    @Volatile
     private var gatt: BluetoothGatt? = null
+
+    @Volatile
     private var writeCharacteristic: BluetoothGattCharacteristic? = null
+
+    @Volatile
     private var notifyCharacteristic: BluetoothGattCharacteristic? = null
+
+    @Volatile
+    private var activeScanner: BluetoothLeScanner? = null
+
+    @Volatile
+    private var activeScanCallback: ScanCallback? = null
+
+    @Volatile
+    private var discoveryRetriedForCache = false
+
+    private val writeLock = Any()
+    private val writeQueue = ArrayDeque<QueuedWrite>()
+    private var isWriteInFlight = false
+
+    private val connectTimeoutRunnable = Runnable {
+        onLog("Connection timeout; resetting GATT to retry...")
+        closeGattInternal()
+        onNotificationsReady(false)
+        onConnectionStateChanged(false)
+    }
+
+    private val discoveryTimeoutRunnable = Runnable {
+        onLog("Service discovery timeout; resetting GATT to retry...")
+        closeGattInternal()
+        onNotificationsReady(false)
+        onConnectionStateChanged(false)
+    }
+
+    private val writeTimeoutRunnable = Runnable {
+        synchronized(writeLock) {
+            isWriteInFlight = false
+        }
+        drainWriteQueue()
+    }
 
     fun isBluetoothEnabled(): Boolean = bluetoothAdapter?.isEnabled == true
 
+    private fun hasScanPermission(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.BLUETOOTH_SCAN,
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            false
+        }
+
     @SuppressLint("MissingPermission")
-    fun connect(macAddress: String = TARGET_MAC) {
+    fun connect(
+        macAddress: String = TARGET_MAC,
+        tryScanFirst: Boolean = false,
+    ) {
         val adapter = bluetoothAdapter
         if (adapter == null || !adapter.isEnabled) {
             onLog("Error: Bluetooth is turned off or unavailable.")
+            onNotificationsReady(false)
             onConnectionStateChanged(false)
             return
         }
 
         val normalizedMac = macAddress.trim().uppercase()
-        val device: BluetoothDevice = try {
+        val fallbackDevice: BluetoothDevice = try {
             adapter.getRemoteDevice(normalizedMac)
-        } catch (e: IllegalArgumentException) {
+        } catch (_: IllegalArgumentException) {
             onLog("Error: Invalid MAC address: $normalizedMac")
+            onNotificationsReady(false)
             onConnectionStateChanged(false)
             return
         }
 
         closeGattInternal()
+
+        val scanner = if (tryScanFirst && hasScanPermission()) adapter.bluetoothLeScanner else null
+        if (scanner != null) {
+            startTargetedScanThenConnect(scanner, normalizedMac, fallbackDevice)
+        } else {
+            connectToDevice(fallbackDevice, normalizedMac)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startTargetedScanThenConnect(
+        scanner: BluetoothLeScanner,
+        normalizedMac: String,
+        fallbackDevice: BluetoothDevice,
+    ) {
+        onLog("Scanning BLE for $normalizedMac ...")
+        val filter = ScanFilter.Builder()
+            .setDeviceAddress(normalizedMac)
+            .build()
+        val settings = ScanSettings.Builder()
+            .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+            .build()
+
+        var completed = false
+        val scanTimeoutRunnable = Runnable {
+            if (completed) return@Runnable
+            completed = true
+            stopScanInternal()
+            onLog("Scan window complete; forcing direct BLE connect to $normalizedMac ...")
+            connectToDevice(fallbackDevice, normalizedMac)
+        }
+
+        val callback = object : ScanCallback() {
+            override fun onScanResult(callbackType: Int, result: ScanResult) {
+                if (completed) return
+                completed = true
+                mainHandler.removeCallbacks(scanTimeoutRunnable)
+                stopScanInternal()
+                onLog("Discovered $normalizedMac via BLE scan; connecting...")
+                connectToDevice(result.device, normalizedMac)
+            }
+
+            override fun onScanFailed(errorCode: Int) {
+                if (completed) return
+                completed = true
+                mainHandler.removeCallbacks(scanTimeoutRunnable)
+                stopScanInternal()
+                onLog("BLE scan failed ($errorCode); falling back to direct connect...")
+                connectToDevice(fallbackDevice, normalizedMac)
+            }
+        }
+
+        activeScanner = scanner
+        activeScanCallback = callback
+        try {
+            scanner.startScan(listOf(filter), settings, callback)
+            mainHandler.postDelayed(scanTimeoutRunnable, SCAN_TIMEOUT_MS)
+        } catch (se: SecurityException) {
+            stopScanInternal()
+            onLog("Scan permission unavailable; using direct connect...")
+            connectToDevice(fallbackDevice, normalizedMac)
+        } catch (_: Exception) {
+            stopScanInternal()
+            connectToDevice(fallbackDevice, normalizedMac)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun connectToDevice(device: BluetoothDevice, normalizedMac: String) {
         onLog("Connecting BLE (TRANSPORT_LE) to $normalizedMac ...")
+        discoveryRetriedForCache = false
+        mainHandler.removeCallbacks(connectTimeoutRunnable)
+        mainHandler.postDelayed(connectTimeoutRunnable, CONNECT_TIMEOUT_MS)
 
         try {
-            gatt = device.connectGatt(
+            val createdGatt = device.connectGatt(
                 context,
                 false,
                 gattCallback,
                 BluetoothDevice.TRANSPORT_LE,
             )
-            if (gatt == null) {
+            gatt = createdGatt
+            if (createdGatt == null) {
+                mainHandler.removeCallbacks(connectTimeoutRunnable)
                 onLog("Error: Failed to create GATT connection.")
+                onNotificationsReady(false)
                 onConnectionStateChanged(false)
             }
         } catch (se: SecurityException) {
+            mainHandler.removeCallbacks(connectTimeoutRunnable)
             onLog("Error: Missing Bluetooth permission (${se.message}).")
+            onNotificationsReady(false)
             onConnectionStateChanged(false)
         }
     }
 
     @SuppressLint("MissingPermission")
+    private fun stopScanInternal() {
+        val scanner = activeScanner
+        val callback = activeScanCallback
+        activeScanner = null
+        activeScanCallback = null
+        if (scanner != null && callback != null) {
+            try {
+                scanner.stopScan(callback)
+            } catch (_: Exception) {
+                // Ignore if adapter was turned off
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
     fun disconnect() {
-        if (gatt != null) {
+        if (gatt != null || activeScanCallback != null) {
             onLog("Disconnecting GATT...")
         }
         closeGattInternal()
@@ -124,12 +288,19 @@ class Z407BleController(
     @SuppressLint("MissingPermission")
     private fun closeGattInternal() {
         mainHandler.removeCallbacksAndMessages(null)
+        stopScanInternal()
+        synchronized(writeLock) {
+            writeQueue.clear()
+            isWriteInFlight = false
+        }
         gatt?.let { currentGatt ->
             try {
                 currentGatt.disconnect()
                 currentGatt.close()
             } catch (_: SecurityException) {
                 // Ignore if permission was revoked while disconnecting
+            } catch (_: Exception) {
+                // Ignore GATT close errors
             }
         }
         gatt = null
@@ -137,7 +308,14 @@ class Z407BleController(
         notifyCharacteristic = null
     }
 
-    @SuppressLint("MissingPermission")
+    private fun refreshDeviceCache(targetGatt: BluetoothGatt): Boolean =
+        try {
+            val method = targetGatt.javaClass.getMethod("refresh")
+            (method.invoke(targetGatt) as? Boolean) ?: false
+        } catch (_: Exception) {
+            false
+        }
+
     fun sendCommand(command: ByteArray, label: String = "") {
         val currentGatt = gatt
         val targetChar = writeCharacteristic
@@ -145,9 +323,42 @@ class Z407BleController(
             onLog("Error: Write characteristic (c2e758b9-...) is not ready.")
             return
         }
+        synchronized(writeLock) {
+            writeQueue.addLast(QueuedWrite(command.copyOf(), label))
+        }
+        drainWriteQueue()
+    }
 
-        val hexStr = command.toHexString()
-        val info = if (label.isNotEmpty()) "$label ($hexStr)" else hexStr
+    fun sendHandshake() {
+        sendCommand(CMD_HANDSHAKE_1, "HANDSHAKE_1")
+        sendCommand(CMD_HANDSHAKE_2, "HANDSHAKE_2")
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun drainWriteQueue() {
+        val nextWrite: QueuedWrite
+        synchronized(writeLock) {
+            if (isWriteInFlight || writeQueue.isEmpty()) return
+            nextWrite = writeQueue.removeFirst()
+            isWriteInFlight = true
+        }
+
+        val currentGatt = gatt
+        val targetChar = writeCharacteristic
+        if (currentGatt == null || targetChar == null) {
+            synchronized(writeLock) {
+                writeQueue.clear()
+                isWriteInFlight = false
+            }
+            onLog("Error: Write characteristic (c2e758b9-...) is not ready.")
+            return
+        }
+
+        val hexStr = nextWrite.command.toHexString()
+        val info = if (nextWrite.label.isNotEmpty()) "${nextWrite.label} ($hexStr)" else hexStr
+
+        mainHandler.removeCallbacks(writeTimeoutRunnable)
+        mainHandler.postDelayed(writeTimeoutRunnable, WRITE_TIMEOUT_MS)
 
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -157,25 +368,30 @@ class Z407BleController(
                     } else {
                         BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
                     }
-                val status = currentGatt.writeCharacteristic(targetChar, command, writeType)
+                val status = currentGatt.writeCharacteristic(targetChar, nextWrite.command, writeType)
                 onLog("TX $info -> status=$status")
+                if (status != android.bluetooth.BluetoothStatusCodes.SUCCESS) {
+                    mainHandler.removeCallbacks(writeTimeoutRunnable)
+                    synchronized(writeLock) { isWriteInFlight = false }
+                    mainHandler.postDelayed({ drainWriteQueue() }, 50L)
+                }
             } else {
                 @Suppress("DEPRECATION")
-                targetChar.value = command
+                targetChar.value = nextWrite.command
                 @Suppress("DEPRECATION")
                 val started = currentGatt.writeCharacteristic(targetChar)
                 onLog("TX $info -> started=$started")
+                if (!started) {
+                    mainHandler.removeCallbacks(writeTimeoutRunnable)
+                    synchronized(writeLock) { isWriteInFlight = false }
+                    mainHandler.postDelayed({ drainWriteQueue() }, 50L)
+                }
             }
         } catch (se: SecurityException) {
+            mainHandler.removeCallbacks(writeTimeoutRunnable)
+            synchronized(writeLock) { isWriteInFlight = false }
             onLog("Error sending command (missing permission): ${se.message}")
         }
-    }
-
-    fun sendHandshake() {
-        sendCommand(CMD_HANDSHAKE_1, "HANDSHAKE_1")
-        mainHandler.postDelayed({
-            sendCommand(CMD_HANDSHAKE_2, "HANDSHAKE_2")
-        }, 150L)
     }
 
     @SuppressLint("MissingPermission")
@@ -187,7 +403,9 @@ class Z407BleController(
             currentGatt.setCharacteristicNotification(characteristic, true)
             val descriptor = characteristic.getDescriptor(CCCD_UUID)
             if (descriptor == null) {
-                onLog("Warning: Descriptor 0x2902 not found.")
+                onLog("Warning: Descriptor 0x2902 not found; activating directly.")
+                mainHandler.removeCallbacks(discoveryTimeoutRunnable)
+                onNotificationsReady(true)
                 return
             }
 
@@ -210,8 +428,12 @@ class Z407BleController(
 
         @SuppressLint("MissingPermission")
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+            if (this@Z407BleController.gatt !== gatt) return
+            mainHandler.removeCallbacks(connectTimeoutRunnable)
+
             if (status != BluetoothGatt.GATT_SUCCESS) {
                 onLog("Error: Connection status=$status, newState=$newState")
+                refreshDeviceCache(gatt)
                 closeGattInternal()
                 onNotificationsReady(false)
                 onConnectionStateChanged(false)
@@ -222,11 +444,16 @@ class Z407BleController(
                 BluetoothProfile.STATE_CONNECTED -> {
                     onLog("Connected. Discovering GATT services...")
                     onConnectionStateChanged(true)
-                    try {
-                        gatt.discoverServices()
-                    } catch (se: SecurityException) {
-                        onLog("Error discovering services: ${se.message}")
-                    }
+                    mainHandler.removeCallbacks(discoveryTimeoutRunnable)
+                    mainHandler.postDelayed(discoveryTimeoutRunnable, DISCOVERY_TIMEOUT_MS)
+                    mainHandler.postDelayed({
+                        if (this@Z407BleController.gatt !== gatt) return@postDelayed
+                        try {
+                            gatt.discoverServices()
+                        } catch (se: SecurityException) {
+                            onLog("Error discovering services: ${se.message}")
+                        }
+                    }, 120L)
                 }
                 BluetoothProfile.STATE_DISCONNECTED -> {
                     onLog("Disconnected.")
@@ -237,15 +464,39 @@ class Z407BleController(
             }
         }
 
+        @SuppressLint("MissingPermission")
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
+            if (this@Z407BleController.gatt !== gatt) return
             if (status != BluetoothGatt.GATT_SUCCESS) {
                 onLog("Error: Service discovery failed (status=$status)")
+                mainHandler.removeCallbacks(discoveryTimeoutRunnable)
+                refreshDeviceCache(gatt)
+                closeGattInternal()
+                onNotificationsReady(false)
+                onConnectionStateChanged(false)
                 return
             }
 
             val service = gatt.getService(SERVICE_UUID)
             if (service == null) {
+                if (!discoveryRetriedForCache) {
+                    discoveryRetriedForCache = true
+                    refreshDeviceCache(gatt)
+                    onLog("Service 0xFDC2 missing in cache; refreshing & retrying discovery...")
+                    mainHandler.postDelayed({
+                        if (this@Z407BleController.gatt !== gatt) return@postDelayed
+                        try {
+                            gatt.discoverServices()
+                        } catch (_: SecurityException) {
+                        }
+                    }, 300L)
+                    return
+                }
+                mainHandler.removeCallbacks(discoveryTimeoutRunnable)
                 onLog("Error: Service 0xFDC2 not found.")
+                closeGattInternal()
+                onNotificationsReady(false)
+                onConnectionStateChanged(false)
                 return
             }
 
@@ -253,7 +504,11 @@ class Z407BleController(
             writeCharacteristic = service.getCharacteristic(WRITE_CHAR_UUID)
 
             if (notifyCharacteristic == null || writeCharacteristic == null) {
+                mainHandler.removeCallbacks(discoveryTimeoutRunnable)
                 onLog("Error: Required characteristics missing in service 0xFDC2.")
+                closeGattInternal()
+                onNotificationsReady(false)
+                onConnectionStateChanged(false)
                 return
             }
 
@@ -266,13 +521,17 @@ class Z407BleController(
             descriptor: BluetoothGattDescriptor,
             status: Int,
         ) {
+            if (this@Z407BleController.gatt !== gatt) return
             if (descriptor.uuid == CCCD_UUID) {
+                mainHandler.removeCallbacks(discoveryTimeoutRunnable)
                 if (status == BluetoothGatt.GATT_SUCCESS) {
                     onLog("Notifications enabled on b84ac9c6-....")
                     onNotificationsReady(true)
                 } else {
-                    onLog("Error enabling notifications: status=$status")
+                    onLog("Error enabling notifications: status=$status; resetting GATT...")
+                    closeGattInternal()
                     onNotificationsReady(false)
+                    onConnectionStateChanged(false)
                 }
             }
         }
@@ -282,8 +541,14 @@ class Z407BleController(
             characteristic: BluetoothGattCharacteristic,
             status: Int,
         ) {
+            if (this@Z407BleController.gatt !== gatt) return
             if (characteristic.uuid == WRITE_CHAR_UUID) {
                 onLog("Write ack on c2e758b9-...: status=$status")
+                mainHandler.removeCallbacks(writeTimeoutRunnable)
+                synchronized(writeLock) {
+                    isWriteInFlight = false
+                }
+                drainWriteQueue()
             }
         }
 

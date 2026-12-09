@@ -3,7 +3,11 @@ package com.example.ui
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Application
+import android.bluetooth.BluetoothAdapter
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.VibrationEffect
@@ -18,12 +22,14 @@ import androidx.datastore.preferences.preferencesDataStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.z407remote.Z407BleController
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -81,6 +87,7 @@ class Z407ViewModel(application: Application) : AndroidViewModel(application) {
         const val BASS_MAX_STEPS = 100
         const val VOLUME_MAX_STEPS = 100
         private const val BURST_STEP_DELAY_MS = 40L
+        private const val FORCE_RECONNECT_INTERVAL_MS = 2600L
 
         private val KEY_LOG_EXPANDED = booleanPreferencesKey("log_expanded")
         private val KEY_MAC_ADDRESS = stringPreferencesKey("mac_address")
@@ -98,7 +105,13 @@ class Z407ViewModel(application: Application) : AndroidViewModel(application) {
     private val bleWriteMutex = Mutex()
 
     @Volatile
-    private var pendingHandshakeOnReady = false
+    private var isAppInForeground = true
+
+    @Volatile
+    private var prefsLoaded = false
+
+    private var reconnectLoopJob: Job? = null
+    private var reconnectAttemptCount = 0
 
     private val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         val manager = application.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
@@ -140,9 +153,6 @@ class Z407ViewModel(application: Application) : AndroidViewModel(application) {
             }
         },
         onConnectionStateChanged = { connected ->
-            if (!connected) {
-                pendingHandshakeOnReady = false
-            }
             _uiState.update { current ->
                 current.copy(
                     connectionStatus = if (connected) {
@@ -153,17 +163,49 @@ class Z407ViewModel(application: Application) : AndroidViewModel(application) {
                     notificationsReady = if (connected) current.notificationsReady else false,
                 )
             }
+            if (connected) {
+                reconnectAttemptCount = 0
+            } else {
+                ensureReconnectLoopRunning()
+            }
         },
         onNotificationsReady = { ready ->
             _uiState.update { it.copy(notificationsReady = ready) }
-            if (ready && pendingHandshakeOnReady) {
-                pendingHandshakeOnReady = false
+            if (ready) {
+                reconnectAttemptCount = 0
+                appendLog("Speaker link ready — auto-activating via Handshake...", LogEntryType.INFO)
                 controller.sendHandshake()
             }
         },
     )
 
+    private val bluetoothStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != BluetoothAdapter.ACTION_STATE_CHANGED) return
+            val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
+            when (state) {
+                BluetoothAdapter.STATE_ON -> {
+                    refreshEnvironmentState()
+                    appendLog("Bluetooth turned on — force-connecting to ${_uiState.value.macAddress}...", LogEntryType.INFO)
+                    forceReconnect(vibrate = false)
+                }
+                BluetoothAdapter.STATE_TURNING_OFF,
+                BluetoothAdapter.STATE_OFF -> {
+                    controller.disconnect()
+                    refreshEnvironmentState()
+                    appendLog("Bluetooth turned off.", LogEntryType.INFO)
+                }
+            }
+        }
+    }
+
     init {
+        ContextCompat.registerReceiver(
+            application.applicationContext,
+            bluetoothStateReceiver,
+            IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
+            ContextCompat.RECEIVER_EXPORTED,
+        )
         refreshEnvironmentState()
         loadPersistedPreferences()
     }
@@ -183,6 +225,7 @@ class Z407ViewModel(application: Application) : AndroidViewModel(application) {
                     selectedInput = savedInput ?: current.selectedInput,
                 )
             }
+            prefsLoaded = true
             autoConnectIfReady()
         }
     }
@@ -261,21 +304,71 @@ class Z407ViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(hasBluetoothPermissions = granted) }
         if (granted) {
             appendLog("Bluetooth permissions granted.", LogEntryType.INFO)
-            autoConnectIfReady()
+            forceReconnect(vibrate = false)
         } else {
             appendLog("Error: BLUETOOTH_CONNECT permission denied.", LogEntryType.ERROR)
         }
     }
 
+    fun setForeground(inForeground: Boolean) {
+        isAppInForeground = inForeground
+        if (inForeground) {
+            autoConnectIfReady()
+        } else {
+            reconnectLoopJob?.cancel()
+            reconnectLoopJob = null
+        }
+    }
+
     fun autoConnectIfReady() {
         refreshEnvironmentState()
+        if (!prefsLoaded) return
         val state = _uiState.value
-        if (state.hasBluetoothPermissions &&
-            state.isBluetoothEnabled &&
-            state.connectionStatus == ConnectionStatus.DISCONNECTED
-        ) {
-            connect()
+        if (state.hasBluetoothPermissions && state.isBluetoothEnabled) {
+            if (state.connectionStatus == ConnectionStatus.DISCONNECTED) {
+                connect(tryScanFirst = false)
+            }
+            ensureReconnectLoopRunning()
         }
+    }
+
+    private fun ensureReconnectLoopRunning() {
+        if (!isAppInForeground || !prefsLoaded) return
+        if (reconnectLoopJob?.isActive == true) return
+        reconnectLoopJob = viewModelScope.launch {
+            while (isActive && isAppInForeground) {
+                delay(FORCE_RECONNECT_INTERVAL_MS)
+                refreshEnvironmentState()
+                val state = _uiState.value
+                if (state.hasBluetoothPermissions &&
+                    state.isBluetoothEnabled &&
+                    state.connectionStatus == ConnectionStatus.DISCONNECTED
+                ) {
+                    val useScan = reconnectAttemptCount % 2 == 0
+                    reconnectAttemptCount++
+                    connect(tryScanFirst = useScan)
+                }
+            }
+        }
+    }
+
+    fun forceReconnect(vibrate: Boolean = true) {
+        if (vibrate) vibratePulse()
+        refreshEnvironmentState()
+        val state = _uiState.value
+        if (!state.hasBluetoothPermissions) {
+            appendLog("Error: Please grant Bluetooth permissions first.", LogEntryType.ERROR)
+            return
+        }
+        if (!state.isBluetoothEnabled) {
+            appendLog("Error: Device Bluetooth is turned off.", LogEntryType.ERROR)
+            return
+        }
+        reconnectAttemptCount = 0
+        appendLog("Forcing BLE connection to ${state.macAddress}...", LogEntryType.INFO)
+        controller.disconnect()
+        connect(tryScanFirst = true)
+        ensureReconnectLoopRunning()
     }
 
     fun updateMacAddress(newMac: String) {
@@ -290,12 +383,12 @@ class Z407ViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             if (_uiState.value.hasBluetoothPermissions && _uiState.value.isBluetoothEnabled) {
-                connect()
+                forceReconnect(vibrate = false)
             }
         }
     }
 
-    fun connect() {
+    fun connect(tryScanFirst: Boolean = false) {
         refreshEnvironmentState()
         val state = _uiState.value
         if (!state.hasBluetoothPermissions) {
@@ -306,20 +399,24 @@ class Z407ViewModel(application: Application) : AndroidViewModel(application) {
             appendLog("Error: Device Bluetooth is turned off.", LogEntryType.ERROR)
             return
         }
-        _uiState.update { it.copy(connectionStatus = ConnectionStatus.CONNECTING) }
-        controller.connect(state.macAddress)
+        _uiState.update {
+            it.copy(
+                connectionStatus = ConnectionStatus.CONNECTING,
+                notificationsReady = false,
+            )
+        }
+        controller.connect(state.macAddress, tryScanFirst = tryScanFirst)
     }
 
     fun disconnect() {
         vibratePulse()
-        pendingHandshakeOnReady = false
         controller.disconnect()
     }
 
     /**
      * Always enabled even when disconnected:
-     * - If ready & connected, sends Handshake immediately.
-     * - Otherwise attempts handshake and/or auto-connects and sends Handshake as soon as GATT is ready.
+     * - If connected & notifications ready, sends Handshake immediately.
+     * - Otherwise forces connection to the configured MAC and auto-sends Handshake once ready.
      */
     fun sendHandshake() {
         vibratePulse()
@@ -328,16 +425,10 @@ class Z407ViewModel(application: Application) : AndroidViewModel(application) {
             controller.sendHandshake()
             return
         }
-        if (state.connectionStatus == ConnectionStatus.CONNECTED) {
-            controller.sendHandshake()
-            return
-        }
-        // Not connected yet: queue handshake and connect automatically
-        pendingHandshakeOnReady = true
         if (state.connectionStatus == ConnectionStatus.DISCONNECTED) {
-            connect()
+            forceReconnect(vibrate = false)
         } else {
-            appendLog("Connecting BLE... Handshake queued.", LogEntryType.INFO)
+            appendLog("Connecting BLE... Handshake will fire automatically once ready.", LogEntryType.INFO)
         }
     }
 
@@ -487,6 +578,12 @@ class Z407ViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         super.onCleared()
+        reconnectLoopJob?.cancel()
+        try {
+            getApplication<Application>().applicationContext.unregisterReceiver(bluetoothStateReceiver)
+        } catch (_: Exception) {
+            // Ignore if already unregistered
+        }
         controller.disconnect()
     }
 }

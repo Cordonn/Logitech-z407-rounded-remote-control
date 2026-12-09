@@ -34,8 +34,16 @@ class MainActivity : ComponentActivity() {
                     viewModel.onPermissionsResult(results)
                 }
 
+                LifecycleEventEffect(Lifecycle.Event.ON_START) {
+                    viewModel.setForeground(true)
+                }
+
                 LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
                     viewModel.autoConnectIfReady()
+                }
+
+                LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+                    viewModel.setForeground(false)
                 }
 
                 LaunchedEffect(Unit) {
@@ -55,6 +63,7 @@ class MainActivity : ComponentActivity() {
                             permissionLauncher.launch(required)
                         }
                     },
+                    onForceConnectClick = { viewModel.forceReconnect() },
                     onHandshakeClick = { viewModel.sendHandshake() },
                     onUpdateMac = { newMac -> viewModel.updateMacAddress(newMac) },
                     onCommandClick = { cmd, label, source ->

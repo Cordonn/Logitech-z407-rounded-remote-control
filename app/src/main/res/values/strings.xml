@@ -19,6 +19,7 @@
     <string name="action_save">Save</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_reset_default">Default</string>
+    <string name="action_force_connect">Force Connect</string>
 
     <string name="action_handshake">Handshake</string>
     <string name="handshake_codes">84-05 / 84-00</string>
